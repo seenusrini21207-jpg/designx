@@ -349,26 +349,23 @@ app.get('/api/esp32/frame', (req, res) => {
   if (!/^https?:\/\//i.test(targetUrl)) targetUrl = 'http://' + targetUrl;
   try {
     const parsed = new URL(targetUrl);
-    // Auto-normalize to /capture snapshot endpoint
-    if (!parsed.pathname || parsed.pathname === '/' || parsed.pathname === '/stream' || parsed.pathname === '/mjpeg') {
-      parsed.pathname = '/capture';
-    }
+    if (!parsed.pathname) parsed.pathname = '/';
     const client = parsed.protocol === 'https:' ? https : http;
-    const proxyReq = client.get(parsed.toString(), { timeout: 4000 }, (proxyRes) => {
-      // If 404, try fallbacks: port 80 or root '/'
+    const proxyReq = client.get(parsed.toString(), { timeout: 3500 }, (proxyRes) => {
       if (proxyRes.statusCode === 404) {
-        if (parsed.port === '81') {
-          parsed.port = '80';
+        if (parsed.pathname === '/') {
+          parsed.pathname = '/capture';
         } else if (parsed.pathname === '/capture') {
           parsed.pathname = '/';
         }
-        return client.get(parsed.toString(), { timeout: 4000 }, (pRes2) => {
+        return client.get(parsed.toString(), { timeout: 3500 }, (pRes2) => {
           res.writeHead(pRes2.statusCode || 200, {
             'Content-Type': pRes2.headers['content-type'] || 'image/jpeg',
             'Cache-Control': 'no-cache, no-store, must-revalidate',
             'Pragma': 'no-cache',
             'Expires': '0',
-            'Access-Control-Allow-Origin': '*'
+            'Access-Control-Allow-Origin': '*',
+            'Access-Control-Allow-Private-Network': 'true'
           });
           pRes2.pipe(res);
         }).on('error', (err2) => {
@@ -381,7 +378,8 @@ app.get('/api/esp32/frame', (req, res) => {
         'Cache-Control': 'no-cache, no-store, must-revalidate',
         'Pragma': 'no-cache',
         'Expires': '0',
-        'Access-Control-Allow-Origin': '*'
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Private-Network': 'true'
       });
       proxyRes.pipe(res);
     });
@@ -750,57 +748,47 @@ app.post('/api/esp32/verify', async (req, res) => {
   }
 });
 
-let cachedEsp32Ip = null;
+let cachedEsp32Ip = '10.225.33.14';
 let lastScanTime = 0;
 
 app.get('/api/esp32/discover', async (_req, res) => {
-  if (cachedEsp32Ip && (Date.now() - lastScanTime < 15000)) {
-    return res.json({ ok: true, ip: cachedEsp32Ip, cached: true });
+  // 1. Check known candidates and cached IP first
+  const knownCandidates = ['10.225.33.14', cachedEsp32Ip, '10.177.167.14', '192.168.137.14'].filter(Boolean);
+  for (const candidate of knownCandidates) {
+    const isUp = await new Promise((resolve) => {
+      const s = new net.Socket();
+      s.setTimeout(400);
+      s.on('connect', () => { s.destroy(); resolve(true); });
+      s.on('timeout', () => { s.destroy(); resolve(false); });
+      s.on('error', () => { s.destroy(); resolve(false); });
+      s.connect(80, candidate);
+    });
+    if (isUp) {
+      cachedEsp32Ip = candidate;
+      lastScanTime = Date.now();
+      return res.json({ ok: true, ip: candidate });
+    }
   }
 
-  const ifaces = os.networkInterfaces();
-  const subnets = [];
-  for (const name in ifaces) {
-    for (const iface of ifaces[name]) {
-      if (iface.family === 'IPv4' && !iface.internal) {
-        if (iface.address.startsWith('10.') || iface.address.startsWith('192.168.')) {
-          const sub = iface.address.substring(0, iface.address.lastIndexOf('.'));
-          if (!subnets.includes(sub)) subnets.push(sub);
+  // 2. Check local ARP table for Espressif MAC addresses
+  try {
+    const { execSync } = require('child_process');
+    const arp = execSync('arp -a').toString();
+    const espMacs = ['58-2a-bd', '24-6f-28', '30-ae-a4', 'a4-cf-12', '84-cc-a8', 'dc-4f-22'];
+    for (const line of arp.split('\n')) {
+      const parts = line.trim().split(/\s+/);
+      if (parts.length >= 2) {
+        const ip = parts[0];
+        const mac = parts[1].toLowerCase();
+        if (espMacs.some(m => mac.startsWith(m))) {
+          cachedEsp32Ip = ip;
+          lastScanTime = Date.now();
+          return res.json({ ok: true, ip });
         }
       }
     }
-  }
+  } catch (_) {}
 
-  let foundIp = null;
-  for (const sub of subnets) {
-    const checks = [];
-    for (let i = 2; i <= 254; i++) {
-      const ip = `${sub}.${i}`;
-      checks.push(new Promise((resolve) => {
-        const s = new net.Socket();
-        s.setTimeout(350);
-        s.on('connect', () => {
-          s.destroy();
-          resolve(ip);
-        });
-        s.on('timeout', () => { s.destroy(); resolve(null); });
-        s.on('error', () => { resolve(null); });
-        s.connect(80, ip);
-      }));
-    }
-    const results = await Promise.all(checks);
-    const openIps = results.filter(Boolean);
-    if (openIps.length > 0) {
-      foundIp = openIps[0];
-      break;
-    }
-  }
-
-  if (foundIp) {
-    cachedEsp32Ip = foundIp;
-    lastScanTime = Date.now();
-    return res.json({ ok: true, ip: foundIp });
-  }
   return res.json({ ok: false, error: 'No ESP32 detected on local subnet.' });
 });
 

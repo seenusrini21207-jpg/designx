@@ -178,8 +178,8 @@ async function renderAdminAnnouncements() {
 function renderVerifier({admin=false, publicGuest=false}={}) {
   const history=(admin || publicGuest) ? '' : `<section class="card history-card"><div class="section-head"><div><div class="eyebrow">RECENT ACTIVITY</div><h2>Verification history</h2></div><span id="history-updated" class="muted small">Updating every 5 seconds</span></div><div id="scan-history" class="table-wrap"></div></section>`;
   let currentEsp32 = localStorage.getItem('esp32_cam_url');
-  if (!currentEsp32 || currentEsp32.includes('10.31.220.') || currentEsp32.includes('192.168.1.100')) {
-    currentEsp32 = '10.177.167.14';
+  if (!currentEsp32 || currentEsp32 === '10.177.167.14' || currentEsp32.includes('10.31.220.') || currentEsp32.includes('192.168.1.100')) {
+    currentEsp32 = '10.225.33.14';
     localStorage.setItem('esp32_cam_url', currentEsp32);
   }
   const savedEsp32Url = escapeHtml(currentEsp32);
@@ -316,9 +316,12 @@ function renderVerifier({admin=false, publicGuest=false}={}) {
       if (data.ok && data.ip) {
         byId('esp32-address').value = data.ip;
         localStorage.setItem('esp32_cam_url', data.ip);
-        byId('scanner-message').textContent = `✅ ESP32-CAM detected at ${data.ip}! Click Connect ESP32-CAM to stream.`;
+        byId('scanner-message').textContent = `✅ ESP32-CAM detected at ${data.ip}! Auto-connecting…`;
+        if (state.cameraMode === 'esp32' && !state.esp32Active) {
+          startEsp32Scanner();
+        }
       } else if (!silent) {
-        byId('scanner-message').textContent = '⚠️ ESP32 not detected yet. Check if ESP32 is powered on and connected to "Ultra". You can also type its IP manually.';
+        byId('scanner-message').textContent = '⚠️ ESP32 not detected yet. Check if ESP32 is powered on and connected to Wi-Fi. You can also type its IP manually.';
       }
     } catch (_) {
       if (!silent) byId('scanner-message').textContent = 'Auto-detect failed. Enter IP manually.';
@@ -332,7 +335,8 @@ function renderVerifier({admin=false, publicGuest=false}={}) {
   byId('save-esp32-btn').addEventListener('click',()=>{
     const val = byId('esp32-address').value.trim();
     if (val) localStorage.setItem('esp32_cam_url', val);
-    byId('scanner-message').textContent='ESP32-CAM stream address saved.';
+    byId('scanner-message').textContent='ESP32-CAM stream address saved. Auto-connecting…';
+    if (state.cameraMode === 'esp32') startEsp32Scanner();
   });
 
   byId('camera-res-select')?.addEventListener('change', async (e) => {
@@ -357,6 +361,15 @@ function renderVerifier({admin=false, publicGuest=false}={}) {
     state.poll = setInterval(() => {
       if (byId('scan-history')) refreshScans();
     }, 5000);
+  }
+
+  // Auto-connect to ESP32 stream immediately when verifier loads
+  if (state.cameraMode === 'esp32') {
+    setTimeout(() => {
+      if (!state.esp32Active && byId('esp32-canvas')) {
+        startEsp32Scanner();
+      }
+    }, 120);
   }
 }
 
@@ -867,7 +880,9 @@ function extractValidId(raw) {
 
 function startEsp32Scanner() {
   const status = byId('scanner-message');
-  let raw = (byId('esp32-address')?.value || localStorage.getItem('esp32_cam_url') || '').trim();
+  let raw = (byId('esp32-address')?.value || localStorage.getItem('esp32_cam_url') || '10.225.33.14').trim();
+  if (raw === '10.177.167.14') raw = '10.225.33.14';
+  if (byId('esp32-address')) byId('esp32-address').value = raw;
 
   stopScanner();
   const canvas = byId('esp32-canvas');
@@ -1039,14 +1054,27 @@ function startEsp32Scanner() {
       }
     };
 
+    let fallbackAttempted = false;
     frameImg.onerror = () => {
       fetching = false;
-      if (state.esp32Active) {
-        state.scanTimer = setTimeout(fetchNextFrame, 120);
+      if (!state.esp32Active) return;
+      if (location.protocol === 'https:' && !fallbackAttempted) {
+        fallbackAttempted = true;
+        frameImg.src = `http://127.0.0.1:3000/api/esp32/frame?url=${encodeURIComponent(raw)}&t=${Date.now()}`;
+        return;
       }
+      state.scanTimer = setTimeout(fetchNextFrame, 200);
     };
 
-    frameImg.src = `/api/esp32/frame?url=${encodeURIComponent(raw)}&t=${Date.now()}`;
+    let targetUrl;
+    if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+      targetUrl = `/api/esp32/frame?url=${encodeURIComponent(raw)}&t=${Date.now()}`;
+    } else if (location.protocol === 'https:') {
+      targetUrl = `http://${raw}/?t=${Date.now()}`;
+    } else {
+      targetUrl = `/api/esp32/frame?url=${encodeURIComponent(raw)}&t=${Date.now()}`;
+    }
+    frameImg.src = targetUrl;
   }
 
   fetchNextFrame();
