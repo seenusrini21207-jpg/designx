@@ -20,7 +20,7 @@ function roleName(role) { return role === 'bus_staff' ? 'Bus staff' : role === '
 async function start() {
   try {
     const health = await api('/api/health');
-    byId('connection-pill').textContent = health.ok ? 'DATABASE READY' : 'DATABASE ISSUE';
+    byId('connection-pill').textContent = health.mode === 'cloud-autonomous' ? 'SERVER ACTIVE · DEMO' : (health.ok ? 'SERVER ACTIVE' : 'DATABASE ISSUE');
     byId('connection-pill').classList.toggle('online', !!health.ok);
   } catch { byId('connection-pill').textContent='SERVER UNAVAILABLE'; }
   try { const {user} = await api('/api/me'); if (user) enterWorkspace(user); } catch { /* Login view remains available. */ }
