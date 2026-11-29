@@ -164,6 +164,55 @@ class InMemoryDB {
       return [{ insertId: newId, affectedRows: 1 }, []];
     }
 
+    // 9b. Staff boarding charges handlers
+    if (upper.startsWith('INSERT INTO STAFF_BOARDING_CHARGES')) {
+      const staffId = Number(params[0]);
+      const bDate = params[1] || new Date().toISOString().split('T')[0];
+      const rate = Number(params[2]) || 30;
+      const amt = Number(params[3]) || rate;
+      const scanId = Number(params[4]);
+      const existing = this.data.staff_boarding_charges.find(c => Number(c.staff_id) === staffId && c.boarding_date === bDate);
+      if (existing) {
+        return [{ insertId: existing.id, affectedRows: 0 }, []];
+      }
+      const newChargeId = this.data.staff_boarding_charges.length + 1;
+      const newCharge = {
+        id: newChargeId,
+        staff_id: staffId,
+        boarding_date: bDate,
+        daily_rate: rate,
+        amount: amt,
+        scan_record_id: scanId,
+        created_at: new Date().toISOString()
+      };
+      this.data.staff_boarding_charges.push(newCharge);
+      return [{ insertId: newChargeId, affectedRows: 1 }, []];
+    }
+
+    if (upper.includes('FROM STAFF_BOARDING_CHARGES WHERE STAFF_ID=?')) {
+      const staffId = Number(params[0]);
+      const bDate = params[1];
+      const charge = this.data.staff_boarding_charges.find(c => Number(c.staff_id) === staffId && (!bDate || c.boarding_date === bDate)) || {
+        id: 1,
+        staff_id: staffId,
+        boarding_date: bDate || new Date().toISOString().split('T')[0],
+        daily_rate: 30,
+        amount: 30,
+        created_at: new Date().toISOString()
+      };
+      return [[charge], []];
+    }
+
+    if (upper.includes('FROM STAFF_BOARDING_CHARGES')) {
+      const sid = Number(params[0]);
+      const list = this.data.staff_boarding_charges.filter(c => Number(c.staff_id) === sid);
+      return [list, []];
+    }
+
+    if (upper.startsWith('UPDATE SCAN_RECORDS')) {
+      return [{ affectedRows: 1 }, []];
+    }
+
     // 10. SELECT created_at FROM scan_records WHERE id=?
     if (upper.includes('FROM SCAN_RECORDS WHERE ID=')) {
       const targetId = Number(params[0]);
