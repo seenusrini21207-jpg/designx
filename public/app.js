@@ -285,11 +285,18 @@ async function startScanner() {
         if(error && !['NotFoundException','ChecksumException','FormatException'].includes(error.name))status.textContent='The camera could not read this frame. Keep the barcode steady and well lit, or use manual entry.';
         return;
       }
-      const decoded=String(result.getText()||'').trim();
-      stopScanner(); byId('camera-placeholder').classList.add('hidden');
-      if (!(/^\d{6}$/.test(decoded)||/^STF\d{3,17}$/i.test(decoded))) { status.textContent=`Unsupported student roll or staff ID: ${decoded.slice(0,70)}`; return; }
-      status.textContent=`Decoded ${result.getBarcodeFormat?.() || 'barcode'}: ${decoded}. Sending for verification…`;
-      byId('roll-input').value=decoded; byId('verify-form').requestSubmit();
+      const rawText=String(result.getText()||'').trim();
+      const validId=extractValidId(rawText);
+      if (!validId) {
+        status.textContent=`Read: "${rawText.slice(0,30)}". Ensure card displays a six-digit roll or staff ID.`;
+        return;
+      }
+      playScanBeep();
+      stopScanner();
+      byId('camera-placeholder').classList.add('hidden');
+      status.textContent=`Decoded ${result.getBarcodeFormat?.() || 'barcode'}: ${validId}. Sending for verification…`;
+      byId('roll-input').value=validId;
+      byId('verify-form').requestSubmit();
     });
     byId('camera-placeholder').classList.add('hidden'); byId('stop-camera').disabled=false; status.textContent='Camera is active. Hold the barcode in view; supported 1D barcodes and QR codes are checked.';
     state.scanTimer=setTimeout(()=>{if(state.scanControls)status.textContent='No supported barcode decoded yet. Try better lighting or a steadier angle, or enter the six-digit roll number manually.';},15000);
@@ -425,23 +432,49 @@ function startEsp32Scanner() {
   let fetching = false;
   let decoding = false;
 
-  function doDecode() {
+  let nativeDetector = null;
+  if (typeof window !== 'undefined' && 'BarcodeDetector' in window) {
+    try {
+      nativeDetector = new window.BarcodeDetector();
+    } catch (_) {}
+  }
+
+  async function doDecode() {
+    // 1. Native hardware-accelerated BarcodeDetector
+    if (nativeDetector) {
+      try {
+        const barcodes = await nativeDetector.detect(canvas);
+        if (barcodes && barcodes.length > 0 && barcodes[0].rawValue) {
+          return { getText: () => barcodes[0].rawValue, getBarcodeFormat: () => barcodes[0].format };
+        }
+      } catch (_) {}
+    }
+
+    // 2. ZXing library full frame
     let res = null;
-    // Pass 1: Full frame
     try {
       res = reader.decodeFromCanvas(canvas);
+      if (res) return res;
     } catch (_) {}
 
-    // Pass 2: High-contrast center crop
-    if (!res && canvas.width > 100) {
+    // 3. High-contrast center crop where targeting reticle is aligned
+    if (canvas.width > 100) {
       try {
-        const cw = Math.round(canvas.width * 0.72);
+        const cw = Math.round(canvas.width * 0.75);
         const ch = Math.round(canvas.height * 0.55);
         const cx = Math.round((canvas.width - cw) / 2);
         const cy = Math.round((canvas.height - ch) / 2);
         cropCanvas.width = cw;
         cropCanvas.height = ch;
         cropCtx.drawImage(canvas, cx, cy, cw, ch, 0, 0, cw, ch);
+
+        if (nativeDetector) {
+          const cBarcodes = await nativeDetector.detect(cropCanvas);
+          if (cBarcodes && cBarcodes.length > 0 && cBarcodes[0].rawValue) {
+            return { getText: () => cBarcodes[0].rawValue, getBarcodeFormat: () => cBarcodes[0].format };
+          }
+        }
+
         res = reader.decodeFromCanvas(cropCanvas);
       } catch (_) {}
     }
@@ -472,7 +505,7 @@ function startEsp32Scanner() {
   if (snapBtn) {
     snapBtn.onclick = async () => {
       status.textContent = 'Scanning frame in high detail…';
-      const r = doDecode();
+      const r = await doDecode();
       if (r && handleScannedResult(r)) return;
 
       // Server-side deep decode fallback
@@ -505,7 +538,7 @@ function startEsp32Scanner() {
     const frameImg = new Image();
     frameImg.crossOrigin = 'anonymous';
 
-    frameImg.onload = () => {
+    frameImg.onload = async () => {
       fetching = false;
       if (!state.esp32Active) return;
 
@@ -524,7 +557,7 @@ function startEsp32Scanner() {
       if (frameCount % 2 === 0 && !state.verifying && !decoding) {
         decoding = true;
         try {
-          const res = doDecode();
+          const res = await doDecode();
           if (res) {
             if (handleScannedResult(res)) {
               decoding = false;

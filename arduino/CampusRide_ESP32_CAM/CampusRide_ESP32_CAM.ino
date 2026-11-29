@@ -1,16 +1,12 @@
 #include <WiFi.h>
+#include <WiFiMulti.h>
 #include <esp_camera.h>
 #include <esp32cam.h>
 #include <WebServer.h>
 #include "soc/soc.h"
 #include "soc/rtc_cntl_reg.h"
 
-// ==========================================
-// Wi-Fi Configuration (Your Hotspot)
-// ==========================================
-// Change to your mobile hotspot SSID and Password
-const char* WIFI_SSID = "Ultra"; 
-const char* WIFI_PASS = "77872007";
+WiFiMulti wifiMulti;
 
 WebServer server(80);
 WebServer server81(81);
@@ -171,14 +167,13 @@ void setup() {
     s->set_brightness(s, 1); // Clean white card background
   }
 
-  WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
-  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  wifiMulti.addAP("Seenu's wifi", "seenu@7787");
+  wifiMulti.addAP("Ultra", "77872007");
 
-  Serial.print("[ESP32] Connecting to Wi-Fi: ");
-  Serial.println(WIFI_SSID);
+  Serial.println("[ESP32] Connecting to Wi-Fi (Seenu's wifi / Ultra)...");
 
-  while (WiFi.status() != WL_CONNECTED) {
+  while (wifiMulti.run() != WL_CONNECTED) {
     delay(500);
     Serial.print(".");
   }
