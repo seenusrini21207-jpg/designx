@@ -3,7 +3,7 @@ const loginView = byId('login-view');
 const workspaceView = byId('workspace-view');
 const messageBox = byId('global-message');
 const workspace = byId('workspace-content');
-const state = { user:null, tab:'overview', reader:null, scanControls:null, scanTimer:null, poll:null, students:[], scans:[], scanFilter:'all', studentFilter:'all', searchTimer:null, verifying:false, cameraMode:'esp32', esp32Timer:null, esp32Active:false };
+const state = { user:null, tab:'overview', reader:null, scanControls:null, scanTimer:null, poll:null, students:[], scans:[], scanFilter:'all', studentFilter:'all', searchTimer:null, verifying:false, cameraMode:'esp32', esp32Timer:null, esp32Active:false, autoScan:true, lastScannedCode:null, lastScanTimestamp:0 };
 
 async function api(url, options = {}) {
   const response = await fetch(url, { credentials:'same-origin', ...options, headers:{ ...(options.body ? {'Content-Type':'application/json'} : {}), ...(options.headers || {}) } });
@@ -155,6 +155,7 @@ function renderVerifier({admin=false}={}) {
     <div class="button-row">
       <button id="start-camera" class="button secondary" type="button">${state.cameraMode==='esp32'?'Connect ESP32-CAM':'Start camera'}</button>
       <button id="stop-camera" class="button ghost" type="button" disabled>Stop</button>
+      <button id="auto-scan-toggle" class="button ${state.autoScan?'secondary':'ghost'}" type="button" title="Hands-free continuous scanning">⚡ Auto-Scan: ${state.autoScan?'ON':'OFF'}</button>
       <select id="camera-res-select" class="button ghost" title="Camera Resolution" style="padding:0 8px;font-size:11px;font-weight:700;">
         <option value="1080" selected>🌟 Full HD (1080p / 1600×1200)</option>
         <option value="1024">📐 HD 1024×768</option>
@@ -173,6 +174,18 @@ function renderVerifier({admin=false}={}) {
   byId('start-camera').addEventListener('click',startScanner);
   byId('stop-camera').addEventListener('click',()=>{stopScanner();byId('scanner-message').textContent='Scanner stopped. Enter a roll number or start scanning again.';});
   byId('use-decoded').addEventListener('click',()=>{const value=byId('use-decoded').dataset.value;byId('roll-input').value=value;byId('use-decoded').classList.add('hidden');byId('scanner-message').textContent='Decoded value copied to the roll-number field. Confirm it, then check.';byId('roll-input').focus();});
+
+  byId('auto-scan-toggle')?.addEventListener('click', () => {
+    state.autoScan = !state.autoScan;
+    const btn = byId('auto-scan-toggle');
+    if (btn) {
+      btn.className = `button ${state.autoScan ? 'secondary' : 'ghost'}`;
+      btn.textContent = `⚡ Auto-Scan: ${state.autoScan ? 'ON' : 'OFF'}`;
+    }
+    byId('scanner-message').textContent = state.autoScan
+      ? 'Auto-scan ON: Continuous scanning without stopping after each student.'
+      : 'Auto-scan OFF: Camera will pause after each scan.';
+  });
 
   byId('source-device-btn').addEventListener('click',()=>{
     if (state.cameraMode==='device') return;
@@ -289,7 +302,40 @@ function renderVerificationResult(data) {
   const time=data.createdAt ? `Saved ${dateTime(data.createdAt)}` : 'Attempt saved';
   showResult(title,`${detail} ${time}`,kind);
 }
-function showResult(title,detail,kind) { const box=byId('verify-result'); box.innerHTML=`<div class="result ${kind}"><strong>${escapeHtml(title)}</strong><span>${escapeHtml(detail)}</span><button type="button" class="text-button" id="scan-next">Scan next student</button></div>`; byId('scan-next').addEventListener('click',()=>{byId('roll-input').value='';box.innerHTML='';byId('roll-input').focus();}); }
+function showCameraBanner(title, detail, kind) {
+  const badge = byId('scan-badge');
+  if (!badge) return;
+  const icon = kind === 'success' ? '✅' : kind === 'pending' ? '⚠️' : '❌';
+  badge.textContent = `${icon} ${title}`;
+  badge.className = `scan-badge banner-${kind}`;
+  setTimeout(() => {
+    if (badge) {
+      badge.textContent = state.autoScan ? '⚡ Auto-Scan: Ready for next card' : 'Align barcode inside box';
+      badge.className = 'scan-badge';
+    }
+  }, 2200);
+}
+
+function showResult(title,detail,kind) {
+  const box=byId('verify-result');
+  box.innerHTML=`<div class="result ${kind}"><strong>${escapeHtml(title)}</strong><span>${escapeHtml(detail)}</span>${state.autoScan ? '<span class="auto-scan-badge">🟢 Continuous auto-scan active · Ready for next card</span>' : '<button type="button" class="text-button" id="scan-next">Scan next student</button>'}</div>`;
+
+  showCameraBanner(title, detail, kind);
+
+  if (!state.autoScan) {
+    byId('scan-next')?.addEventListener('click',()=>{
+      byId('roll-input').value='';
+      box.innerHTML='';
+      byId('roll-input').focus();
+    });
+  } else {
+    setTimeout(() => {
+      if (state.autoScan && !state.verifying) {
+        byId('roll-input').value = '';
+      }
+    }, 2200);
+  }
+}
 
 async function startScanner() {
   if (state.cameraMode === 'esp32') {
@@ -319,14 +365,21 @@ async function startScanner() {
       }
       const rawText=String(result.getText()||'').trim();
       const validId=extractValidId(rawText);
-      if (!validId) {
-        status.textContent=`Read: "${rawText.slice(0,30)}". Ensure card displays a six-digit roll or staff ID.`;
+      if (!validId) return;
+
+      const now = Date.now();
+      if (state.lastScannedCode === validId && (now - state.lastScanTimestamp < 3000)) {
         return;
       }
+      state.lastScannedCode = validId;
+      state.lastScanTimestamp = now;
+
       playScanBeep();
-      stopScanner();
-      byId('camera-placeholder').classList.add('hidden');
-      status.textContent=`Decoded ${result.getBarcodeFormat?.() || 'barcode'}: ${validId}. Sending for verification…`;
+      if (!state.autoScan) {
+        stopScanner();
+        byId('camera-placeholder')?.classList.add('hidden');
+      }
+      status.textContent=`Decoded ${result.getBarcodeFormat?.() || 'barcode'}: ${validId}. Verifying with database…`;
       byId('roll-input').value=validId;
       byId('verify-form').requestSubmit();
     });
@@ -520,10 +573,19 @@ function startEsp32Scanner() {
 
     const validId = extractValidId(rawVal);
     if (validId) {
+      const now = Date.now();
+      if (state.lastScannedCode === validId && (now - state.lastScanTimestamp < 3000)) {
+        return false;
+      }
+      state.lastScannedCode = validId;
+      state.lastScanTimestamp = now;
+
       playScanBeep();
       status.textContent = `Barcode detected: ${validId}! Verifying with database…`;
       byId('roll-input').value = validId;
-      stopScanner();
+      if (!state.autoScan) {
+        stopScanner();
+      }
       byId('verify-form').requestSubmit();
       return true;
     } else {
@@ -592,6 +654,10 @@ function startEsp32Scanner() {
           const res = await doDecode();
           if (res) {
             if (handleScannedResult(res)) {
+              if (state.autoScan) {
+                setTimeout(() => { decoding = false; }, 1800);
+                return;
+              }
               decoding = false;
               return;
             }
