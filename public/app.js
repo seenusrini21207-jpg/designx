@@ -155,8 +155,9 @@ function renderVerifier({admin=false}={}) {
     <div class="button-row">
       <button id="start-camera" class="button secondary" type="button">${state.cameraMode==='esp32'?'Connect ESP32-CAM':'Start camera'}</button>
       <button id="stop-camera" class="button ghost" type="button" disabled>Stop</button>
-      <select id="camera-res-select" class="button ghost" title="Camera Resolution" style="padding:0 8px;font-size:11px;">
-        <option value="1024" selected>📐 HD 1024×768</option>
+      <select id="camera-res-select" class="button ghost" title="Camera Resolution" style="padding:0 8px;font-size:11px;font-weight:700;">
+        <option value="1080" selected>🌟 Full HD (1080p / 1600×1200)</option>
+        <option value="1024">📐 HD 1024×768</option>
         <option value="800">📐 SVGA 800×600</option>
         <option value="640">📐 VGA 640×480</option>
       </select>
@@ -240,16 +241,16 @@ function renderVerifier({admin=false}={}) {
   byId('camera-res-select')?.addEventListener('change', async (e) => {
     const val = e.target.value;
     const raw = (byId('esp32-address')?.value || localStorage.getItem('esp32_cam_url') || '').trim();
-    const label = val === '1024' ? 'HD 1024×768' : val === '800' ? 'SVGA 800×600' : 'VGA 640×480';
+    const label = val === '1080' ? 'Full HD (1080p / 1600×1200)' : val === '1024' ? 'HD 1024×768' : val === '800' ? 'SVGA 800×600' : 'VGA 640×480';
     if (state.cameraMode === 'esp32' && raw) {
       try {
         await fetch(`/api/esp32/resolution?url=${encodeURIComponent(raw)}&res=${val}`);
-        byId('scanner-message').textContent = `ESP32 resolution set to ${label}.`;
+        byId('scanner-message').textContent = `ESP32 resolution upgraded to ${label}.`;
       } catch (_) {}
     } else if (state.cameraMode === 'device' && state.scanControls) {
       stopScanner();
       startScanner();
-      byId('scanner-message').textContent = `Webcam resolution set to ${label}.`;
+      byId('scanner-message').textContent = `Webcam resolution upgraded to ${label}.`;
     }
   });
 
@@ -300,13 +301,13 @@ async function startScanner() {
   if (!window.ZXingBrowser?.BrowserMultiFormatReader) { status.textContent='Barcode scanner library did not load. Use manual roll-number entry.'; return; }
   byId('start-camera').disabled=true; status.textContent='Requesting camera permission…';
   try {
-    const resVal = byId('camera-res-select')?.value || '1024';
-    const idealW = resVal === '1024' ? 1920 : resVal === '800' ? 1280 : 640;
-    const idealH = resVal === '1024' ? 1080 : resVal === '800' ? 720 : 480;
+    const resVal = byId('camera-res-select')?.value || '1080';
+    const idealW = resVal === '1080' ? 1920 : resVal === '1024' ? 1280 : resVal === '800' ? 800 : 640;
+    const idealH = resVal === '1080' ? 1080 : resVal === '1024' ? 720 : resVal === '800' ? 600 : 480;
     const constraints = {
       video: {
-        width: { ideal: idealW },
-        height: { ideal: idealH },
+        width: { ideal: idealW, min: 1280 },
+        height: { ideal: idealH, min: 720 },
         facingMode: { ideal: 'environment' }
       }
     };

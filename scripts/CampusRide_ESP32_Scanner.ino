@@ -125,10 +125,15 @@ void serveFlash81() {
 void applyResolution(String res) {
   sensor_t *s = esp_camera_sensor_get();
   if (s == nullptr) return;
-  if (res.equalsIgnoreCase("xga") || res == "1024") s->set_framesize(s, FRAMESIZE_XGA);
-  else if (res.equalsIgnoreCase("svga") || res == "800") s->set_framesize(s, FRAMESIZE_SVGA);
-  else if (res.equalsIgnoreCase("hd") || res == "720") s->set_framesize(s, FRAMESIZE_HD);
+  #ifdef FRAMESIZE_FHD
+  if (res.equalsIgnoreCase("fhd") || res == "1080" || res == "1920") s->set_framesize(s, FRAMESIZE_FHD);
+  else
+  #endif
+  if (res.equalsIgnoreCase("uxga") || res == "1600" || res == "1200" || res == "1080" || res.equalsIgnoreCase("fhd")) s->set_framesize(s, FRAMESIZE_UXGA);
   else if (res.equalsIgnoreCase("sxga") || res == "1280") s->set_framesize(s, FRAMESIZE_SXGA);
+  else if (res.equalsIgnoreCase("hd") || res == "720") s->set_framesize(s, FRAMESIZE_HD);
+  else if (res.equalsIgnoreCase("xga") || res == "1024") s->set_framesize(s, FRAMESIZE_XGA);
+  else if (res.equalsIgnoreCase("svga") || res == "800") s->set_framesize(s, FRAMESIZE_SVGA);
   else s->set_framesize(s, FRAMESIZE_VGA);
 }
 
@@ -169,9 +174,10 @@ void setup() {
   using namespace esp32cam;
   Config cfg;
   cfg.setPins(pins::AiThinker);
-  cfg.setResolution(esp32cam::Resolution::find(1024, 768)); // High-Definition XGA 1024x768 (2.5x higher resolution for sharp barcodes)
+  auto fullHd = esp32cam::Resolution::find(1600, 1200); // Full High Resolution UXGA (1600x1200, 2-Megapixel sensor max)
+  cfg.setResolution(fullHd.isValid() ? fullHd : esp32cam::Resolution::find(1280, 1024));
   cfg.setBufferCount(2);
-  cfg.setJpeg(82); // Sharp edge definition with minimal compression artifacts
+  cfg.setJpeg(85); // Ultra-clear quality for barcode detail and sharpness
 
   bool ok = Camera.begin(cfg);
   if (!ok) {
