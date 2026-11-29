@@ -20,10 +20,10 @@
           <path d="M18 19v2"/>
         </svg>
       </span>
-      <span><b>CampusRide</b><small>COLLEGE BUS TRANSIT</small></span>
+      <span><b>CampusRide</b><small>CAMPUS TRANSIT PORTAL</small></span>
     </a>
     <div class="top-actions">
-      <button id="top-public-scanner" class="button secondary small" type="button">🚌 Passenger QR Scanner</button>
+      <button id="top-public-scanner" class="button secondary small" type="button">Passenger QR Scanner</button>
       <span id="connection-pill" class="pill">Connecting…</span>
       <span id="signed-in-as" class="signed-in hidden"></span>
       <button id="logout-button" class="button ghost hidden" type="button">Sign out</button>
@@ -33,30 +33,30 @@
     <div id="global-message" class="notice hidden" role="status" aria-live="polite"></div>
     <section id="login-view" class="login-layout">
       <div class="intro">
-        <div class="eyebrow">🚌 COLLEGE BUS TRANSIT AUTHORITY · LIVE FLEET</div>
-        <h1>College Bus Transit,<br><em>Every Boarding Verified.</em></h1>
-        <p>Smart campus boarding gate, fee clearance verification, real-time fleet logs, and automated student & staff passenger tracking.</p>
+        <div class="eyebrow">CAMPUS TRANSPORTATION SERVICES</div>
+        <h1>University Transit Management & Boarding Clearance</h1>
+        <p>Centralized fleet operations, automated boarding pass verification, student fee clearance, and passenger transit records.</p>
         <div class="fleet-badges-row">
-          <span class="transit-chip"><span class="chip-dot amber"></span> 12 Buses Active</span>
+          <span class="transit-chip"><span class="chip-dot amber"></span> 12 Active Fleet Buses</span>
           <span class="transit-chip"><span class="chip-dot green"></span> 48 Campus Stops</span>
-          <span class="transit-chip"><span class="chip-dot cyan"></span> QR Gate Clearance</span>
+          <span class="transit-chip"><span class="chip-dot cyan"></span> Automated Gate Verification</span>
         </div>
-        <div class="trust-note"><span class="dot"></span> College Bus Transit Demo · Fast Passenger QR Gate</div>
+        <div class="trust-note"><span class="dot"></span> Official Campus Bus Transit System · Real-Time Verification</div>
       </div>
       <div class="card login-card">
         <div class="public-hero-card">
-          <div class="public-badge-title">🚏 PASSENGER BOARDING GATE · NO LOGIN REQUIRED</div>
-          <button id="open-public-scanner-btn" class="button primary full" type="button" style="font-weight:700;">🚌 Launch Bus QR Scanner</button>
+          <div class="public-badge-title">BOARDING GATE SCANNER · QUICK ACCESS</div>
+          <button id="open-public-scanner-btn" class="button primary full" type="button">Launch Gate Scanner</button>
         </div>
-        <div class="eyebrow">BOARDING TERMINAL</div><h2>Transit sign in</h2><p class="muted">Sign in to your bus transport account or crew portal.</p>
+        <div class="eyebrow">AUTHENTICATION</div><h2>Portal Sign In</h2><p class="muted">Access your passenger transport account or administrative console.</p>
         <form id="login-form">
         <label for="login-role">Account type</label><select id="login-role" required><option value="">Select account type</option><option value="student">Student Passenger</option><option value="staff_passenger">Staff Passenger</option><option value="admin">Fleet Admin</option></select>
-        <label for="username">Passenger username</label><input id="username" name="username" autocomplete="username" placeholder="e.g. 680377 or STF001" required>
+        <label for="username">Passenger username</label><input id="username" name="username" autocomplete="username" placeholder="e.g. 680377 or 80000001" required>
         <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
         <button class="button primary full" type="submit">Sign in to Transit <span aria-hidden="true">→</span></button>
         <div id="login-error" class="form-error" role="alert"></div>
-        <div class="demo-accounts-pill" style="margin-top:14px;padding:10px 14px;background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.25);border-radius:8px;font-size:0.82rem;color:#cbd5e1;line-height:1.5;">
-          <span style="color:#fbbf24;font-weight:700;">🔑 Demo Logins:</span><br>
+        <div class="demo-accounts-pill">
+          <span style="color:#60a5fa;font-weight:600;">System Demo Accounts:</span><br>
           • <b>Fleet Admin:</b> <code>admin</code> / <code>admin123</code><br>
           • <b>Student (6-digit):</b> <code>680377</code> / <code>pass123</code><br>
           • <b>Staff (8-digit):</b> <code>80000001</code> / <code>pass123</code> (or <code>STF001</code>)
@@ -64,7 +64,7 @@
         </form>
         <button class="text-button auth-switch" id="show-registration" type="button">New passenger? Register for bus pass</button>
         <form id="registration-form" class="hidden auth-extra">
-          <div class="eyebrow">NEW BUS PASS REQUEST</div><h2>Register</h2>
+          <div class="eyebrow">REGISTRATION</div><h2>Bus Pass Request</h2>
           <label>Register as<select name="role" required><option value="student">Student Passenger</option><option value="staff_passenger">Staff Passenger</option></select></label>
           <label>Full name<input name="fullName" maxlength="120" required></label><label id="registration-id-label">Student roll number (6 digits)<input name="username" maxlength="20" placeholder="e.g. 680377" required></label>
           <label>Department<input name="department" maxlength="80" required></label><label>Phone number<input name="phone" type="tel" maxlength="24" required></label><label>Address<textarea name="address" maxlength="500" required></textarea></label>
@@ -78,11 +78,11 @@
       </div>
     </section>
     <section id="workspace-view" class="hidden">
-      <div class="welcome-row"><div><div class="eyebrow" id="role-label">COLLEGE TRANSIT</div><h1 id="page-title">Workspace</h1></div><div id="last-updated" class="muted small"></div></div>
+      <div class="welcome-row"><div><div class="eyebrow" id="role-label">CAMPUS TRANSIT</div><h1 id="page-title">Workspace</h1></div><div id="last-updated" class="muted small"></div></div>
       <nav id="role-nav" class="tabs" aria-label="Workspace sections"></nav>
       <div id="workspace-content"></div>
     </section>
-    <footer>CampusRide College Bus Transit Demo. A QR pass verifies passenger eligibility at the boarding gate.</footer>
+    <footer>CampusRide University Transportation System · Automated passenger boarding gate and fleet transit management.</footer>
   </main>
   <script src="/vendor/zxing/zxing-browser.min.js"></script>
   <script src="/vendor/jsqr/jsQR.js"></script>
