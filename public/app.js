@@ -417,10 +417,27 @@ async function startScanner() {
         facingMode: { ideal: 'environment' }
       }
     };
-    state.reader=new ZXingBrowser.BrowserMultiFormatReader();
+    const hints = new Map();
+    hints.set(ZXingBrowser.DecodeHintType.TRY_HARDER, true);
+    hints.set(ZXingBrowser.DecodeHintType.POSSIBLE_FORMATS, [
+      ZXingBrowser.BarcodeFormat.QR_CODE,
+      ZXingBrowser.BarcodeFormat.CODE_128,
+      ZXingBrowser.BarcodeFormat.CODE_39,
+      ZXingBrowser.BarcodeFormat.CODE_93,
+      ZXingBrowser.BarcodeFormat.CODABAR,
+      ZXingBrowser.BarcodeFormat.EAN_13,
+      ZXingBrowser.BarcodeFormat.EAN_8,
+      ZXingBrowser.BarcodeFormat.UPC_A,
+      ZXingBrowser.BarcodeFormat.UPC_E,
+      ZXingBrowser.BarcodeFormat.ITF,
+      ZXingBrowser.BarcodeFormat.DATA_MATRIX,
+      ZXingBrowser.BarcodeFormat.PDF_417,
+      ZXingBrowser.BarcodeFormat.AZTEC
+    ]);
+    state.reader=new ZXingBrowser.BrowserMultiFormatReader(hints);
     state.scanControls=await state.reader.decodeFromConstraints(constraints,byId('camera-video'),(result,error)=>{
       if (!result) {
-        if(error && !['NotFoundException','ChecksumException','FormatException'].includes(error.name))status.textContent='The camera could not read this frame. Keep the barcode steady and well lit, or use manual entry.';
+        if(error && !['NotFoundException','ChecksumException','FormatException'].includes(error.name))status.textContent='The camera could not read this frame. Keep the barcode or QR code steady and well lit, or use manual entry.';
         return;
       }
       const rawText=String(result.getText()||'').trim();
@@ -439,7 +456,9 @@ async function startScanner() {
         stopScanner();
         byId('camera-placeholder')?.classList.add('hidden');
       }
-      status.textContent=`Decoded ${result.getBarcodeFormat?.() || 'barcode'}: ${validId}. Verifying with database…`;
+      const fmt = result.getBarcodeFormat?.();
+      const fmtName = (fmt === 11 || String(fmt).includes('QR')) ? 'QR code' : 'barcode';
+      status.textContent=`Decoded ${fmtName}: ${validId}. Verifying with database…`;
       byId('roll-input').value=validId;
       byId('verify-form').requestSubmit();
     });
@@ -473,22 +492,59 @@ function extractValidId(raw) {
   let s = String(raw).trim();
   // Strip Code 39 asterisks e.g. *680377* or *80000001*
   s = s.replace(/^\*+|\*+$/g, '').trim();
-  // 6-digit student roll number barcode
+
+  // 1. Direct match: pure 6-digit student roll number
   if (/^\d{6}$/.test(s)) return s;
-  // 8-digit staff ID barcode
+
+  // 2. Direct match: pure 8-digit staff barcode
   if (/^\d{8}$/.test(s)) return s;
-  // Staff code with STF prefix
+
+  // 3. Direct match: STF staff code
   if (/^STF\d{3,17}$/i.test(s)) return s.toUpperCase();
-  // Embedded 6-digit student roll number
-  const mRoll = s.match(/\b(\d{6})\b/);
-  if (mRoll) return mRoll[1];
-  // Embedded 8-digit staff barcode
-  const mStaff8 = s.match(/\b(\d{8})\b/);
-  if (mStaff8) return mStaff8[1];
-  // Embedded STF staff ID
+
+  // 4. QR Code JSON payload (e.g. {"rollNumber":"680377"}, {"id":"80000001"}, etc.)
+  if (s.startsWith('{') && s.endsWith('}')) {
+    try {
+      const obj = JSON.parse(s);
+      const val = obj.rollNumber || obj.roll_number || obj.roll || obj.studentId || obj.staffId || obj.staff_code || obj.staffCode || obj.barcode || obj.id || obj.code;
+      if (val) {
+        const sub = extractValidId(String(val));
+        if (sub) return sub;
+      }
+    } catch (_) {}
+  }
+
+  // 5. QR Code URL (e.g. https://domain.edu/verify?id=680377 or ?roll=680377)
+  if (s.includes('http://') || s.includes('https://') || s.includes('?') || s.includes('#')) {
+    try {
+      const qMatch = s.match(/[?&#](?:id|roll|rollNumber|roll_number|staff|staffId|code|barcode)=([A-Za-z0-9]+)/i);
+      if (qMatch && qMatch[1]) {
+        const sub = extractValidId(qMatch[1]);
+        if (sub) return sub;
+      }
+    } catch (_) {}
+  }
+
+  // 6. QR Code text with explicit labels (e.g. "Roll: 680377", "Staff ID: 80000001", "STU680377")
+  const mLabelRoll = s.match(/(?:roll\s*(?:no\.?|number)?|student\s*(?:id)?|stu)\s*[:=-]?\s*(\d{6})\b/i);
+  if (mLabelRoll) return mLabelRoll[1];
+
+  const mLabelStaff = s.match(/(?:staff\s*(?:id|code|no\.?)?|employee|emp)\s*[:=-]?\s*(\d{8})\b/i);
+  if (mLabelStaff) return mLabelStaff[1];
+
+  // 7. Embedded STF staff ID
   const mStf = s.match(/\b(STF\d{3,17})\b/i);
   if (mStf) return mStf[1].toUpperCase();
-  // Return any barcode verbatim (EAN-13, UPC, Code 128, QR, Code 39, alphanumeric, product barcode)
+
+  // 8. Embedded 8-digit staff barcode in general QR text
+  const mStaff8 = s.match(/\b(\d{8})\b/);
+  if (mStaff8) return mStaff8[1];
+
+  // 9. Embedded 6-digit student roll number in general QR text
+  const mRoll = s.match(/\b(\d{6})\b/);
+  if (mRoll) return mRoll[1];
+
+  // 10. Fallback: return the QR code raw text
   return s;
 }
 
@@ -563,10 +619,10 @@ function startEsp32Scanner() {
   const hints = new Map();
   hints.set(3, true); // DecodeHintType.TRY_HARDER
   hints.set(2, [
+    ZXingBrowser.BarcodeFormat.QR_CODE,
     ZXingBrowser.BarcodeFormat.CODE_128,
     ZXingBrowser.BarcodeFormat.CODE_39,
     ZXingBrowser.BarcodeFormat.CODE_93,
-    ZXingBrowser.BarcodeFormat.QR_CODE,
     ZXingBrowser.BarcodeFormat.EAN_13,
     ZXingBrowser.BarcodeFormat.EAN_8,
     ZXingBrowser.BarcodeFormat.ITF,
@@ -574,7 +630,8 @@ function startEsp32Scanner() {
     ZXingBrowser.BarcodeFormat.UPC_E,
     ZXingBrowser.BarcodeFormat.CODABAR,
     ZXingBrowser.BarcodeFormat.DATA_MATRIX,
-    ZXingBrowser.BarcodeFormat.PDF_417
+    ZXingBrowser.BarcodeFormat.PDF_417,
+    ZXingBrowser.BarcodeFormat.AZTEC
   ]);
   const reader = new ZXingBrowser.BrowserMultiFormatReader(hints);
 

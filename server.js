@@ -158,9 +158,45 @@ app.post('/api/verify-old', requireRole('admin','bus_staff'), async (req,res) =>
     res.json({ result, student, createdAt:scan.created_at });
   } catch { res.status(503).json({ result:'Unknown/Unable to Verify', error:'Unable to Verify — Manual Review Required.' }); }
 });
+
+function extractIdFromText(raw) {
+  if (!raw) return '';
+  let s = String(raw).trim().replace(/^\*+|\*+$/g, '').trim();
+  if (/^\d{6}$/.test(s)) return s;
+  if (/^\d{8}$/.test(s)) return s;
+  if (/^STF\d{3,17}$/i.test(s)) return s.toUpperCase();
+  if (s.startsWith('{') && s.endsWith('}')) {
+    try {
+      const obj = JSON.parse(s);
+      const val = obj.rollNumber || obj.roll_number || obj.roll || obj.studentId || obj.staffId || obj.staff_code || obj.staffCode || obj.barcode || obj.id || obj.code;
+      if (val) {
+        const sub = extractIdFromText(String(val));
+        if (sub) return sub;
+      }
+    } catch (_) {}
+  }
+  const qMatch = s.match(/[?&#](?:id|roll|rollNumber|roll_number|staff|staffId|code|barcode)=([A-Za-z0-9]+)/i);
+  if (qMatch && qMatch[1]) {
+    const sub = extractIdFromText(qMatch[1]);
+    if (sub) return sub;
+  }
+  const mLabelRoll = s.match(/(?:roll\s*(?:no\.?|number)?|student\s*(?:id)?|stu)\s*[:=-]?\s*(\d{6})\b/i);
+  if (mLabelRoll) return mLabelRoll[1];
+  const mLabelStaff = s.match(/(?:staff\s*(?:id|code|no\.?)?|employee|emp)\s*[:=-]?\s*(\d{8})\b/i);
+  if (mLabelStaff) return mLabelStaff[1];
+  const mStf = s.match(/\b(STF\d{3,17})\b/i);
+  if (mStf) return mStf[1].toUpperCase();
+  const mStaff8 = s.match(/\b(\d{8})\b/);
+  if (mStaff8) return mStaff8[1];
+  const mRoll = s.match(/\b(\d{6})\b/);
+  if (mRoll) return mRoll[1];
+  return s.toUpperCase().slice(0, 80);
+}
+
 app.post('/api/verify', requireRole('admin','bus_staff'), async (req,res) => {
-  const idValue=String(req.body?.id||req.body?.rollNumber||'').trim().toUpperCase().slice(0,80);
-  if (!idValue) return res.status(400).json({error:'Enter or scan a barcode/ID.'});
+  const rawInput = String(req.body?.id || req.body?.rollNumber || req.body?.code || '').trim();
+  const idValue = extractIdFromText(rawInput);
+  if (!idValue) return res.status(400).json({error:'Enter or scan a barcode, QR code, or ID.'});
   const c=await db.getConnection();
   try {
     await c.beginTransaction(); let payload;
@@ -467,7 +503,8 @@ function decodeBarcodeFromJpeg(buffer) {
   }
 }
 
-async function verifyPassenger(idValue, busId = null) {
+async function verifyPassenger(rawId, busId = null) {
+  const idValue = extractIdFromText(rawId);
   const c = await db.getConnection();
   try {
     await c.beginTransaction();
@@ -557,7 +594,7 @@ const handleImageScan = async (req, res) => {
     // No barcode or QR code visible in this image frame
     return res.status(204).end();
   }
-  const cleanId = decodedText.trim().toUpperCase().slice(0, 80);
+  const cleanId = extractIdFromText(decodedText);
   console.log(`[ESP32-CAM] Decoded barcode/QR: ${cleanId}`);
   try {
     const { statusCode, payload } = await verifyPassenger(cleanId);
