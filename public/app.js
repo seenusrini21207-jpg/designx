@@ -86,7 +86,7 @@ function enterWorkspace(user) {
   byId('signed-in-as').textContent=`${user.username} · ${roleName(user.role)}`;
   byId('signed-in-as').classList.remove('hidden'); byId('logout-button').classList.remove('hidden');
   byId('role-label').textContent=`${roleName(user.role).toUpperCase()} WORKSPACE`;
-  byId('page-title').textContent=user.role==='student' ? 'My transport' : user.role==='admin' ? 'Transport overview' : user.role==='staff_passenger' ? 'Staff transport account' : 'Student verification';
+  byId('page-title').textContent=user.role==='student' ? 'My transport' : user.role==='admin' ? 'Transport overview' : user.role==='staff_passenger' ? 'Staff transport account' : 'QR Code Scanner';
   drawTabs(); renderTab();
   clearInterval(state.poll);
   if (user.role==='admin') { refreshAdmin(); state.poll=setInterval(()=>{if(state.tab==='dashboard')refreshAdmin();},5000); }
@@ -94,10 +94,10 @@ function enterWorkspace(user) {
 }
 
 function drawTabs() {
-  const tabs=state.user.role==='admin' ? [['dashboard','Overview'],['admin-requests','Registration requests'],['admin-test','Scan / verify'],['admin-staff','Staff fees'],['admin-announcements','Announcements']] : state.user.role==='bus_staff' ? [['verify','Scan / verify']] : state.user.role==='staff_passenger' ? [['staff-info','My staff fees'],['announcements','Announcements']] : [['overview','My fees'],['announcements','Announcements']];
+  const tabs=state.user.role==='admin' ? [['dashboard','Overview'],['admin-requests','Registration requests'],['admin-test','QR Scanner'],['admin-staff','Staff fees'],['admin-announcements','Announcements']] : state.user.role==='bus_staff' ? [['verify','QR Scanner']] : state.user.role==='staff_passenger' ? [['staff-info','My staff fees'],['announcements','Announcements']] : [['overview','My fees'],['announcements','Announcements']];
   byId('role-nav').innerHTML=tabs.map(([id,label])=>`<button type="button" class="tab ${state.tab===id?'active':''}" data-tab="${id}">${label}</button>`).join('');
   byId('role-nav').classList.toggle('hidden',tabs.length<=1);
-  byId('role-nav').querySelectorAll('[data-tab]').forEach(button=>button.addEventListener('click',()=>{stopScanner();state.tab=button.dataset.tab;if(state.user.role==='admin')byId('page-title').textContent=state.tab==='dashboard'?'Transport overview':state.tab==='admin-staff'?'Staff fees':state.tab==='admin-requests'?'Registration requests':state.tab==='admin-announcements'?'Announcements':'Shared ID scanner';else byId('page-title').textContent=state.tab==='announcements'?'Announcements':state.user.role==='student'?'My transport':'Staff transport account';drawTabs();renderTab();}));
+  byId('role-nav').querySelectorAll('[data-tab]').forEach(button=>button.addEventListener('click',()=>{stopScanner();state.tab=button.dataset.tab;if(state.user.role==='admin')byId('page-title').textContent=state.tab==='dashboard'?'Transport overview':state.tab==='admin-staff'?'Staff fees':state.tab==='admin-requests'?'Registration requests':state.tab==='admin-announcements'?'Announcements':'QR Code Scanner';else byId('page-title').textContent=state.tab==='announcements'?'Announcements':state.user.role==='student'?'My transport':state.user.role==='bus_staff'?'QR Code Scanner':'Staff transport account';drawTabs();renderTab();}));
 }
 
 function renderTab() {
@@ -140,8 +140,8 @@ function renderVerifier({admin=false}={}) {
     localStorage.setItem('esp32_cam_url', currentEsp32);
   }
   const savedEsp32Url = escapeHtml(currentEsp32);
-  workspace.innerHTML=`<div class="two-col"><section class="card verify-card"><div class="section-head"><div><div class="eyebrow">${admin?'ADMIN · MANUAL TEST':'BOARDING CHECK'}</div><h2>Verify transport status</h2></div><span class="mini-badge">${admin?'TEST TOOL':'BUS STAFF'}</span></div>
-    <p class="muted">Scan a 6-digit student roll number or 8-digit staff ID barcode, or enter it manually.</p>
+  workspace.innerHTML=`<div class="two-col"><section class="card verify-card"><div class="section-head"><div><div class="eyebrow">${admin?'ADMIN · QR TEST':'QR BOARDING CHECK'}</div><h2>Verify QR code</h2></div><span class="mini-badge">${admin?'TEST TOOL':'BUS STAFF'}</span></div>
+    <p class="muted">Scan a student (6-digit) or staff (8-digit) QR code, or enter ID manually.</p>
     
     <div class="camera-source-selector">
       <button type="button" id="source-device-btn" class="button ${state.cameraMode==='device'?'secondary active-source':'ghost'} small">📱 Device Camera</button>
@@ -165,14 +165,20 @@ function renderVerifier({admin=false}={}) {
       <video id="camera-video" class="${state.cameraMode==='esp32'?'hidden':''}" muted playsinline></video>
       <canvas id="esp32-canvas" class="${state.cameraMode==='esp32'&&state.esp32Active?'':'hidden'}"></canvas>
       <div id="scan-overlay" class="scan-overlay ${state.esp32Active?'':'hidden'}">
-        <div class="scan-target"><div class="scan-laser"></div></div>
-        <div class="scan-badge">Align barcode inside box</div>
+        <div class="scan-target">
+          <div class="scan-corner tl"></div>
+          <div class="scan-corner tr"></div>
+          <div class="scan-corner bl"></div>
+          <div class="scan-corner br"></div>
+          <div class="scan-laser"></div>
+        </div>
+        <div id="scan-badge" class="scan-badge">Align QR code inside frame</div>
       </div>
       <img id="esp32-stream-img" class="hidden" alt="ESP32 Stream" crossorigin="anonymous">
       <div id="camera-placeholder" class="camera-placeholder ${state.esp32Active?'hidden':''}">
-        <span class="camera-icon" aria-hidden="true"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h3l1.5-2h7L17 7h3v12H4z"/><circle cx="12" cy="13" r="3.5"/><path d="M8 9h.01"/></svg></span>
-        <b id="placeholder-title">${state.cameraMode==='esp32'?'ESP32-CAM Wi-Fi Stream':'Camera scan'}</b>
-        <span id="placeholder-desc">${state.cameraMode==='esp32'?'Click Connect ESP32-CAM to stream and scan 6-digit student and 8-digit staff barcodes.':'Supports 6-digit student rolls, 8-digit staff barcodes, and general barcodes.'}</span>
+        <span class="camera-icon" aria-hidden="true"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg></span>
+        <b id="placeholder-title">${state.cameraMode==='esp32'?'ESP32-CAM QR Stream':'QR Code Scanner'}</b>
+        <span id="placeholder-desc">${state.cameraMode==='esp32'?'Click Connect ESP32-CAM to stream and scan student & staff QR codes.':'Supports student roll QR (6-digit) and staff QR (8-digit).'}</span>
       </div>
     </div>
     <div id="scanner-message" class="small muted" role="status">Camera access requires permission and may require HTTPS on a phone.</div>
@@ -191,9 +197,9 @@ function renderVerifier({admin=false}={}) {
       <button id="use-decoded" class="button primary hidden" type="button">Use decoded code</button>
     </div>
     <div class="divider"><span>OR ENTER MANUALLY</span></div>
-    <form id="verify-form"><label for="roll-input">Student roll number (6-digit) or Staff barcode (8-digit)</label><div class="input-action"><input id="roll-input" maxlength="20" autocomplete="off" placeholder="e.g. 680377 (student) or 80000001 (staff)" required><button class="button primary" type="submit">Verify / board</button></div></form>
+    <form id="verify-form"><label for="roll-input">Student roll number (6-digit) or Staff ID (8-digit)</label><div class="input-action"><input id="roll-input" maxlength="20" autocomplete="off" placeholder="e.g. 680377 (student QR) or 80000001 (staff QR)" required><button class="button primary" type="submit">Verify / board</button></div></form>
     <div id="verify-result" class="result-slot" aria-live="polite"></div></section>
-    <aside class="card side-card"><div class="eyebrow">SCANNER NOTES</div><h3>Barcode and QR support</h3><p>ZXing checks common linear formats such as Code 128, Code 39, Code 93, ITF, Codabar and EAN/UPC, plus QR, Data Matrix, Aztec and PDF417.</p><p class="muted">A six-digit decoded value such as 680377 is accepted. The college ID’s exact barcode format is not confirmed; check the decoded value before submitting. If the value is wrong or unreadable, enter the roll manually or request manual review.</p><div class="privacy-note">Camera frames stay in this browser and are not uploaded or saved.</div></aside></div>${history}`;
+    <aside class="card side-card"><div class="eyebrow">QR SCANNER NOTES</div><h3>QR code & ID verification</h3><p>Optimized for student 6-digit roll QR codes and staff 8-digit QR codes. Also decodes raw numbers, student portal URLs, and JSON payloads.</p><p class="muted">Hold the QR code steady inside the square frame under good lighting. Both QR codes and standard barcodes are automatically recognized.</p><div class="privacy-note">Camera frames stay in this browser and are not uploaded or saved.</div></aside></div>${history}`;
   byId('verify-form').addEventListener('submit',submitVerification);
   byId('start-camera').addEventListener('click',startScanner);
   byId('stop-camera').addEventListener('click',()=>{stopScanner();byId('scanner-message').textContent='Scanner stopped. Enter a roll number or start scanning again.';});
@@ -224,8 +230,8 @@ function renderVerifier({admin=false}={}) {
     byId('esp32-flash-btn')?.classList.add('hidden');
     byId('esp32-snap-btn')?.classList.add('hidden');
     byId('scan-overlay')?.classList.add('hidden');
-    byId('placeholder-title').textContent='Camera scan';
-    byId('placeholder-desc').textContent='Supports common 1D and 2D barcode formats.';
+    byId('placeholder-title').textContent='QR Code Scanner';
+    byId('placeholder-desc').textContent='Supports student roll QR (6-digit) and staff QR (8-digit).';
     byId('start-camera').textContent='Start camera';
     byId('scanner-message').textContent='Switched to local device camera.';
   });
@@ -239,8 +245,8 @@ function renderVerifier({admin=false}={}) {
     byId('esp32-settings-panel').classList.remove('hidden');
     byId('camera-video').classList.add('hidden');
     byId('esp32-flash-btn')?.classList.remove('hidden');
-    byId('placeholder-title').textContent='ESP32-CAM Wi-Fi Stream';
-    byId('placeholder-desc').textContent='Click Connect ESP32-CAM to stream and scan student barcodes.';
+    byId('placeholder-title').textContent='ESP32-CAM QR Stream';
+    byId('placeholder-desc').textContent='Click Connect ESP32-CAM to stream and scan student & staff QR codes.';
     byId('start-camera').textContent='Connect ESP32-CAM';
     byId('scanner-message').textContent='Switched to ESP32-CAM Wi-Fi camera mode. Enter the board IP/URL above.';
     triggerAutoDetect(true);
@@ -323,7 +329,7 @@ function renderVerificationResult(data) {
 
   if (data.staff) {
     const c = data.charge || {};
-    const title = data.duplicate ? 'ALREADY CHARGED TODAY (STAFF)' : 'STAFF BOARDING RECORDED (8-DIGIT)';
+    const title = data.duplicate ? 'ALREADY CHARGED TODAY (STAFF)' : 'STAFF BOARDING RECORDED (8-DIGIT QR)';
     const staffIdDisplay = data.staff.barcode ? `${data.staff.barcode} (${data.staff.code || data.staff.staff_code})` : (data.staff.code || data.staff.staff_code);
     const detail = `Staff: ${data.staff.full_name || data.staff.name} · ID: ${staffIdDisplay} · Dept: ${data.staff.department || 'Staff'} · Daily rate ₹${Number(data.staff.daily_transport_rate || data.staff.rate || 0).toFixed(2)} · ${data.duplicate ? 'Today’s charge' : 'Daily charge'} ₹${Number(c.amount || 0).toFixed(2)} · ${String(c.boarding_date || data.createdAt || '').slice(0, 10)}`;
     showResult(title, detail, data.duplicate ? 'pending' : 'success');
@@ -333,7 +339,7 @@ function renderVerificationResult(data) {
   const student = data.student;
   let title, detail, kind;
   if (data.result === 'Eligible') {
-    title = 'ELIGIBLE TO BOARD (6-DIGIT STUDENT)';
+    title = 'ELIGIBLE TO BOARD (6-DIGIT STUDENT QR)';
     detail = 'Transport fee is paid.';
     kind = 'success';
   } else if (data.result === 'Fee Pending') {
@@ -342,14 +348,14 @@ function renderVerificationResult(data) {
     kind = 'pending';
   } else if (data.notOnRecord || !student) {
     if (is8Digit || data.isStaff) {
-      title = `STAFF BARCODE NOT ON RECORD (${scannedVal})`;
-      detail = `Staff 8-digit barcode "${scannedVal}" scanned successfully, but no matching staff record was found. Attempt saved.`;
+      title = `STAFF QR NOT ON RECORD (${scannedVal})`;
+      detail = `Staff 8-digit QR code "${scannedVal}" scanned successfully, but no matching staff record was found. Attempt saved.`;
     } else if (is6Digit || data.isStudent) {
-      title = `STUDENT ROLL NOT ON RECORD (${scannedVal})`;
-      detail = `Student 6-digit roll number "${scannedVal}" scanned successfully, but no matching student record was found. Attempt saved.`;
+      title = `STUDENT QR NOT ON RECORD (${scannedVal})`;
+      detail = `Student 6-digit roll QR "${scannedVal}" scanned successfully, but no matching student record was found. Attempt saved.`;
     } else {
-      title = `NOT ON RECORD (${scannedVal || 'UNKNOWN'})`;
-      detail = `Barcode "${scannedVal || data.code || 'Code'}" scanned successfully, but no matching record was found. Attempt saved.`;
+      title = `QR NOT ON RECORD (${scannedVal || 'UNKNOWN'})`;
+      detail = `QR code "${scannedVal || data.code || 'Code'}" scanned successfully, but no matching record was found. Attempt saved.`;
     }
     kind = 'unknown';
   } else {
@@ -370,7 +376,7 @@ function showCameraBanner(title, detail, kind) {
   badge.className = `scan-badge banner-${kind}`;
   setTimeout(() => {
     if (badge) {
-      badge.textContent = state.autoScan ? '⚡ Auto-Scan: Ready for next card' : 'Align barcode inside box';
+      badge.textContent = state.autoScan ? '⚡ Auto-Scan: Ready for next QR code' : 'Align QR code inside frame';
       badge.className = 'scan-badge';
     }
   }, 2200);
@@ -378,7 +384,7 @@ function showCameraBanner(title, detail, kind) {
 
 function showResult(title,detail,kind) {
   const box=byId('verify-result');
-  box.innerHTML=`<div class="result ${kind}"><strong>${escapeHtml(title)}</strong><span>${escapeHtml(detail)}</span>${state.autoScan ? '<span class="auto-scan-badge">🟢 Continuous auto-scan active · Ready for next card</span>' : '<button type="button" class="text-button" id="scan-next">Scan next student</button>'}</div>`;
+  box.innerHTML=`<div class="result ${kind}"><strong>${escapeHtml(title)}</strong><span>${escapeHtml(detail)}</span>${state.autoScan ? '<span class="auto-scan-badge">🟢 Continuous auto-scan active · Ready for next QR code</span>' : '<button type="button" class="text-button" id="scan-next">Scan next QR code</button>'}</div>`;
 
   showCameraBanner(title, detail, kind);
 
@@ -437,7 +443,7 @@ async function startScanner() {
     state.reader=new ZXingBrowser.BrowserMultiFormatReader(hints);
     state.scanControls=await state.reader.decodeFromConstraints(constraints,byId('camera-video'),(result,error)=>{
       if (!result) {
-        if(error && !['NotFoundException','ChecksumException','FormatException'].includes(error.name))status.textContent='The camera could not read this frame. Keep the barcode or QR code steady and well lit, or use manual entry.';
+        if(error && !['NotFoundException','ChecksumException','FormatException'].includes(error.name))status.textContent='The camera could not read this frame. Keep the QR code steady and well lit, or use manual entry.';
         return;
       }
       const rawText=String(result.getText()||'').trim();
@@ -457,13 +463,13 @@ async function startScanner() {
         byId('camera-placeholder')?.classList.add('hidden');
       }
       const fmt = result.getBarcodeFormat?.();
-      const fmtName = (fmt === 11 || String(fmt).includes('QR')) ? 'QR code' : 'barcode';
+      const fmtName = (fmt === 11 || String(fmt).includes('QR')) ? 'QR code' : 'code';
       status.textContent=`Decoded ${fmtName}: ${validId}. Verifying with database…`;
       byId('roll-input').value=validId;
       byId('verify-form').requestSubmit();
     });
-    byId('camera-placeholder').classList.add('hidden'); byId('stop-camera').disabled=false; status.textContent='Camera is active. Hold the barcode in view; supported 1D barcodes and QR codes are checked.';
-    state.scanTimer=setTimeout(()=>{if(state.scanControls)status.textContent='No supported barcode decoded yet. Try better lighting or a steadier angle, or enter the six-digit roll number manually.';},15000);
+    byId('camera-placeholder').classList.add('hidden'); byId('stop-camera').disabled=false; status.textContent='Camera is active. Align QR code within frame; student (6-digit) and staff (8-digit) QR codes are detected instantly.';
+    state.scanTimer=setTimeout(()=>{if(state.scanControls)status.textContent='No QR code detected yet. Ensure good lighting or hold closer, or enter the ID manually.';},15000);
   } catch (error) {
     stopScanner();
     const message=error?.name==='NotAllowedError' ? 'Camera permission was denied. Allow access in browser settings or use manual entry.' : error?.name==='NotFoundError' ? 'No camera was found. Use manual roll-number entry.' : 'Could not start the camera. Check permissions, use HTTPS on your phone, or enter the roll manually.';
@@ -667,16 +673,15 @@ function startEsp32Scanner() {
       if (res) return res;
     } catch (_) {}
 
-    // 3. High-contrast center crop where targeting reticle is aligned
+    // 3. High-contrast square center crop where QR targeting reticle is aligned
     if (canvas.width > 100) {
       try {
-        const cw = Math.round(canvas.width * 0.75);
-        const ch = Math.round(canvas.height * 0.55);
-        const cx = Math.round((canvas.width - cw) / 2);
-        const cy = Math.round((canvas.height - ch) / 2);
-        cropCanvas.width = cw;
-        cropCanvas.height = ch;
-        cropCtx.drawImage(canvas, cx, cy, cw, ch, 0, 0, cw, ch);
+        const cropSize = Math.min(Math.round(canvas.width * 0.72), Math.round(canvas.height * 0.72));
+        const cx = Math.round((canvas.width - cropSize) / 2);
+        const cy = Math.round((canvas.height - cropSize) / 2);
+        cropCanvas.width = cropSize;
+        cropCanvas.height = cropSize;
+        cropCtx.drawImage(canvas, cx, cy, cropSize, cropSize, 0, 0, cropSize, cropSize);
 
         if (nativeDetector) {
           const cBarcodes = await nativeDetector.detect(cropCanvas);
@@ -706,7 +711,7 @@ function startEsp32Scanner() {
       state.lastScanTimestamp = now;
 
       playScanBeep();
-      status.textContent = `Barcode detected: ${validId}! Verifying with database…`;
+      status.textContent = `QR code detected: ${validId}! Verifying with database…`;
       byId('roll-input').value = validId;
       if (!state.autoScan) {
         stopScanner();
@@ -740,7 +745,7 @@ function startEsp32Scanner() {
           if (data.ok && data.code) {
             handleScannedResult({ getText: () => data.code });
           } else {
-            status.textContent = 'No barcode detected. Ensure card is flat, well-lit, and 15-25cm from lens.';
+            status.textContent = 'No QR code detected. Ensure QR code is flat, well-lit, and inside frame.';
           }
         } catch (e) {
           status.textContent = 'Server scan: ' + e.message;
@@ -768,7 +773,7 @@ function startEsp32Scanner() {
       ctx.drawImage(frameImg, 0, 0, canvas.width, canvas.height);
 
       if (frameCount === 0) {
-        status.textContent = 'ESP32-CAM stream live! Hold barcode steady inside the green box.';
+        status.textContent = 'ESP32-CAM stream live! Align QR code inside the green square frame.';
       }
       frameCount++;
 
@@ -842,7 +847,7 @@ async function refreshScans() {
 function drawScans() {
   const target=byId('scan-history'); if(!target)return;
   if (!state.scans.length) { target.innerHTML='<div class="empty">No verification attempts yet.</div>'; return; }
-  target.innerHTML=`<table><thead><tr><th>Time</th><th>Barcode / ID</th><th>Passenger</th><th>Type</th><th>Result</th></tr></thead><tbody>${state.scans.map(scan=>`<tr><td>${escapeHtml(dateTime(scan.created_at))}</td><td><b>${escapeHtml(scan.roll_number||'—')}</b></td><td>${escapeHtml(scan.staff_name||scan.student_name||'Not on record')}</td><td>${escapeHtml(scan.scan_type==='staff'?'Staff (8-digit)':scan.scan_type==='student'?'Student (6-digit)':scan.scan_type||'unknown')}</td><td>${resultBadge(scan.result)}</td></tr>`).join('')}</tbody></table>`;
+  target.innerHTML=`<table><thead><tr><th>Time</th><th>QR / ID</th><th>Passenger</th><th>Type</th><th>Result</th></tr></thead><tbody>${state.scans.map(scan=>`<tr><td>${escapeHtml(dateTime(scan.created_at))}</td><td><b>${escapeHtml(scan.roll_number||'—')}</b></td><td>${escapeHtml(scan.staff_name||scan.student_name||'Not on record')}</td><td>${escapeHtml(scan.scan_type==='staff'?'Staff QR (8-digit)':scan.scan_type==='student'?'Student QR (6-digit)':scan.scan_type||'unknown')}</td><td>${resultBadge(scan.result)}</td></tr>`).join('')}</tbody></table>`;
 }
 
 async function renderAdmin() {
@@ -879,7 +884,7 @@ function drawAdminScans() {
   const target=byId('admin-scans'); if(!target)return;
   const rows=state.scans.filter(scan=>state.scanFilter==='all'||scan.result===state.scanFilter);
   if(!rows.length){target.innerHTML='<div class="empty">No matching verification attempts.</div>';return;}
-  target.innerHTML=`<table><thead><tr><th>Time</th><th>Barcode / ID</th><th>Passenger</th><th>Type</th><th>Result</th></tr></thead><tbody>${rows.map(scan=>`<tr><td>${escapeHtml(dateTime(scan.created_at))}</td><td><b>${escapeHtml(scan.roll_number||'—')}</b></td><td>${escapeHtml(scan.staff_name||scan.student_name||'Not on record')}</td><td>${escapeHtml(scan.scan_type==='staff'?'Staff (8-digit)':scan.scan_type==='student'?'Student (6-digit)':scan.scan_type||'unknown')}</td><td>${resultBadge(scan.result)}</td></tr>`).join('')}</tbody></table>`;
+  target.innerHTML=`<table><thead><tr><th>Time</th><th>QR / ID</th><th>Passenger</th><th>Type</th><th>Result</th></tr></thead><tbody>${rows.map(scan=>`<tr><td>${escapeHtml(dateTime(scan.created_at))}</td><td><b>${escapeHtml(scan.roll_number||'—')}</b></td><td>${escapeHtml(scan.staff_name||scan.student_name||'Not on record')}</td><td>${escapeHtml(scan.scan_type==='staff'?'Staff QR (8-digit)':scan.scan_type==='student'?'Student QR (6-digit)':scan.scan_type||'unknown')}</td><td>${resultBadge(scan.result)}</td></tr>`).join('')}</tbody></table>`;
 }
 function resultBadge(result) { const kind=result==='Eligible'||result==='Paid'?'success':result==='Fee Pending'||result==='Pending'?'pending':'unknown';return `<span class="badge ${kind}">${escapeHtml(result)}</span>`; }
 

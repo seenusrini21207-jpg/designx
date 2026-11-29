@@ -34,10 +34,19 @@
 .download-link:hover{text-decoration:underline}
 #esp32-stream-img{width:100%;height:100%;object-fit:contain;background:#0b1915;display:block}
 
-/* Scan Overlay & Target Reticle */
+/* QR Scan Overlay & Target Reticle */
 .scan-overlay{position:absolute;inset:0;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:2}
-.scan-target{width:75%;height:60%;border:2px dashed #4ade80;border-radius:10px;position:relative;box-shadow:0 0 0 9999px rgba(0,0,0,0.32);overflow:hidden}
-.scan-laser{position:absolute;left:0;right:0;height:2px;background:#4ade80;box-shadow:0 0 8px #4ade80;animation:scanLaser 2s ease-in-out infinite alternate}
-@keyframes scanLaser{0%{top:10%}100%{top:90%}}
-.scan-badge{margin-top:8px;background:rgba(0,0,0,0.7);color:#86efac;font-size:10px;font-weight:700;padding:4px 12px;border-radius:20px;letter-spacing:0.5px;transition:all 0.25s ease}.scan-badge.banner-success{background:#164e2e!important;color:#bbf7d0!important;border:1px solid #4ade80!important;font-size:12px!important;padding:6px 16px!important;box-shadow:0 4px 14px rgba(0,0,0,0.4)!important}.scan-badge.banner-pending{background:#713f12!important;color:#fef08a!important;border:1px solid #facc15!important;font-size:12px!important;padding:6px 16px!important;box-shadow:0 4px 14px rgba(0,0,0,0.4)!important}.scan-badge.banner-unknown{background:#7f1d1d!important;color:#fecaca!important;border:1px solid #f87171!important;font-size:12px!important;padding:6px 16px!important;box-shadow:0 4px 14px rgba(0,0,0,0.4)!important}.auto-scan-badge{display:inline-block;font-size:11px;font-weight:700;color:#2e6930;margin-top:6px}
+.scan-target{width:min(240px,65vw);height:min(240px,65vw);aspect-ratio:1/1;border:1.5px solid rgba(74,222,128,0.25);border-radius:18px;position:relative;box-shadow:0 0 0 9999px rgba(0,0,0,0.42);overflow:hidden}
+.scan-corner{position:absolute;width:24px;height:24px;border-color:#4ade80;border-style:solid;pointer-events:none}
+.scan-corner.tl{top:0;left:0;border-width:4px 0 0 4px;border-top-left-radius:14px}
+.scan-corner.tr{top:0;right:0;border-width:4px 4px 0 0;border-top-right-radius:14px}
+.scan-corner.bl{bottom:0;left:0;border-width:0 0 4px 4px;border-bottom-left-radius:14px}
+.scan-corner.br{bottom:0;right:0;border-width:0 4px 4px 0;border-bottom-right-radius:14px}
+.scan-laser{position:absolute;left:4px;right:4px;height:2.5px;background:linear-gradient(90deg,rgba(74,222,128,0.1) 0%,rgba(74,222,128,1) 50%,rgba(74,222,128,0.1) 100%);box-shadow:0 0 12px #4ade80,0 0 4px #86efac;animation:scanLaser 2.2s cubic-bezier(0.4,0,0.2,1) infinite alternate}
+@keyframes scanLaser{0%{top:8%;opacity:0.6}50%{opacity:1}100%{top:92%;opacity:0.6}}
+.scan-badge{margin-top:12px;background:rgba(0,0,0,0.78);color:#86efac;font-size:11px;font-weight:700;padding:5px 14px;border-radius:20px;letter-spacing:0.5px;transition:all 0.25s ease;border:1px solid rgba(74,222,128,0.3)}
+.scan-badge.banner-success{background:#164e2e!important;color:#bbf7d0!important;border:1px solid #4ade80!important;font-size:12px!important;padding:6px 16px!important;box-shadow:0 4px 14px rgba(0,0,0,0.4)!important}
+.scan-badge.banner-pending{background:#713f12!important;color:#fef08a!important;border:1px solid #facc15!important;font-size:12px!important;padding:6px 16px!important;box-shadow:0 4px 14px rgba(0,0,0,0.4)!important}
+.scan-badge.banner-unknown{background:#7f1d1d!important;color:#fecaca!important;border:1px solid #f87171!important;font-size:12px!important;padding:6px 16px!important;box-shadow:0 4px 14px rgba(0,0,0,0.4)!important}
+.auto-scan-badge{display:inline-block;font-size:11px;font-weight:700;color:#2e6930;margin-top:6px}
 

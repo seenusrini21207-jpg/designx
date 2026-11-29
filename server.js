@@ -196,7 +196,7 @@ function extractIdFromText(raw) {
 app.post('/api/verify', requireRole('admin','bus_staff'), async (req,res) => {
   const rawInput = String(req.body?.id || req.body?.rollNumber || req.body?.code || '').trim();
   const idValue = extractIdFromText(rawInput);
-  if (!idValue) return res.status(400).json({error:'Enter or scan a barcode, QR code, or ID.'});
+  if (!idValue) return res.status(400).json({error:'Enter or scan a QR code, barcode, or ID.'});
   const c=await db.getConnection();
   try {
     await c.beginTransaction(); let payload;
@@ -524,7 +524,7 @@ async function verifyPassenger(rawId, busId = null) {
       const [[today]] = await c.query('SELECT CURRENT_DATE() boarding_date');
       if (!staff) {
         await c.execute("INSERT INTO scan_records (roll_number,scan_type,result,bus_id) VALUES (?,'staff','Unknown/Unable to Verify',?)", [idValue, busId]);
-        payload = { ok: true, eligible: false, notOnRecord: true, isStaff: true, code: idValue, result: 'Unknown/Unable to Verify', message: 'Staff 8-digit barcode not found' };
+        payload = { ok: true, eligible: false, notOnRecord: true, isStaff: true, code: idValue, result: 'Unknown/Unable to Verify', message: 'Staff 8-digit QR code not found' };
         statusCode = 200;
       } else {
         const [saved] = await c.execute("INSERT INTO scan_records (roll_number,staff_id,scan_type,result,bus_id) VALUES (?,?,'staff','Staff boarding recorded',?)", [idValue, staff.id, busId]);
@@ -553,7 +553,7 @@ async function verifyPassenger(rawId, busId = null) {
         } else {
           const scanType = isStudentFormat ? 'student' : 'unknown';
           await c.execute("INSERT INTO scan_records (roll_number,scan_type,result,bus_id) VALUES (?,?,'Unknown/Unable to Verify',?)", [idValue, scanType, busId]);
-          payload = { ok: true, eligible: false, notOnRecord: true, isStudent: isStudentFormat, code: idValue, result: 'Unknown/Unable to Verify', message: isStudentFormat ? 'Student 6-digit roll number not found' : 'Barcode is not on record' };
+          payload = { ok: true, eligible: false, notOnRecord: true, isStudent: isStudentFormat, code: idValue, result: 'Unknown/Unable to Verify', message: isStudentFormat ? 'Student 6-digit roll number not found' : 'QR code is not on record' };
           statusCode = 200;
         }
       } else if (student.fee_status === 'Paid') {
