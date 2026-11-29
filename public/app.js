@@ -15,7 +15,7 @@ function escapeHtml(value='') { return String(value).replace(/[&<>"']/g, ch => (
 function showMessage(text, type='info') { messageBox.textContent=text; messageBox.className=`notice ${type}`; messageBox.classList.remove('hidden'); }
 function hideMessage() { messageBox.classList.add('hidden'); }
 function dateTime(value) { if (!value) return '—'; const date = new Date(value); return Number.isNaN(date.valueOf()) ? String(value) : date.toLocaleString(); }
-function roleName(role) { return role === 'bus_staff' ? 'Bus staff' : role === 'staff_passenger' ? 'Staff passenger' : role[0].toUpperCase()+role.slice(1); }
+function roleName(role) { return role === 'bus_staff' ? 'Bus staff' : role === 'staff_passenger' ? 'Staff passenger' : role === 'public_guest' ? 'Public Guest' : role ? role[0].toUpperCase()+role.slice(1) : 'Guest'; }
 
 async function start() {
   try {
@@ -76,7 +76,15 @@ byId('logout-button').addEventListener('click', async () => {
   stopScanner(); clearInterval(state.poll); state.user=null;
   try { await api('/api/logout',{method:'POST'}); } catch { /* Clear the local screen even if the server went away. */ }
   byId('logout-button').classList.add('hidden'); byId('signed-in-as').classList.add('hidden');
+  byId('top-public-scanner')?.classList.remove('hidden');
   workspaceView.classList.add('hidden'); loginView.classList.remove('hidden'); byId('status-form').elements.username.value=''; byId('status-result').textContent=''; byId('status-result').className=''; byId('status-form').classList.remove('hidden'); hideMessage();
+});
+
+byId('open-public-scanner-btn')?.addEventListener('click', () => {
+  enterWorkspace({ username: 'Public Guest', role: 'public_guest' });
+});
+byId('top-public-scanner')?.addEventListener('click', () => {
+  enterWorkspace({ username: 'Public Guest', role: 'public_guest' });
 });
 
 function enterWorkspace(user) {
@@ -84,8 +92,11 @@ function enterWorkspace(user) {
   byId('status-form').elements.username.value=''; byId('status-result').textContent=''; byId('status-result').className=''; byId('status-form').classList.add('hidden');
   loginView.classList.add('hidden'); workspaceView.classList.remove('hidden');
   byId('signed-in-as').textContent=`${user.username} · ${roleName(user.role)}`;
-  byId('signed-in-as').classList.remove('hidden'); byId('logout-button').classList.remove('hidden');
-  byId('role-label').textContent=`${roleName(user.role).toUpperCase()} WORKSPACE`;
+  byId('signed-in-as').classList.remove('hidden');
+  byId('logout-button').textContent = user.role === 'public_guest' ? 'Sign in' : 'Sign out';
+  byId('logout-button').classList.remove('hidden');
+  byId('top-public-scanner')?.classList.add('hidden');
+  byId('role-label').textContent=`${roleName(user.role).toUpperCase()} ${user.role==='public_guest'?'ACCESS':'WORKSPACE'}`;
   byId('page-title').textContent=user.role==='student' ? 'My transport' : user.role==='admin' ? 'Transport overview' : user.role==='staff_passenger' ? 'Staff transport account' : 'QR Code Scanner';
   drawTabs(); renderTab();
   clearInterval(state.poll);
@@ -94,10 +105,10 @@ function enterWorkspace(user) {
 }
 
 function drawTabs() {
-  const tabs=state.user.role==='admin' ? [['dashboard','Overview'],['admin-requests','Registration requests'],['admin-test','QR Scanner'],['admin-staff','Staff fees'],['admin-announcements','Announcements']] : state.user.role==='bus_staff' ? [['verify','QR Scanner']] : state.user.role==='staff_passenger' ? [['staff-info','My staff fees'],['announcements','Announcements']] : [['overview','My fees'],['announcements','Announcements']];
+  const tabs=state.user.role==='admin' ? [['dashboard','Overview'],['admin-requests','Registration requests'],['admin-test','QR Scanner'],['admin-staff','Staff fees'],['admin-announcements','Announcements']] : ['bus_staff','public_guest'].includes(state.user.role) ? [['verify','QR Scanner']] : state.user.role==='staff_passenger' ? [['staff-info','My staff fees'],['announcements','Announcements']] : [['overview','My fees'],['announcements','Announcements']];
   byId('role-nav').innerHTML=tabs.map(([id,label])=>`<button type="button" class="tab ${state.tab===id?'active':''}" data-tab="${id}">${label}</button>`).join('');
   byId('role-nav').classList.toggle('hidden',tabs.length<=1);
-  byId('role-nav').querySelectorAll('[data-tab]').forEach(button=>button.addEventListener('click',()=>{stopScanner();state.tab=button.dataset.tab;if(state.user.role==='admin')byId('page-title').textContent=state.tab==='dashboard'?'Transport overview':state.tab==='admin-staff'?'Staff fees':state.tab==='admin-requests'?'Registration requests':state.tab==='admin-announcements'?'Announcements':'QR Code Scanner';else byId('page-title').textContent=state.tab==='announcements'?'Announcements':state.user.role==='student'?'My transport':state.user.role==='bus_staff'?'QR Code Scanner':'Staff transport account';drawTabs();renderTab();}));
+  byId('role-nav').querySelectorAll('[data-tab]').forEach(button=>button.addEventListener('click',()=>{stopScanner();state.tab=button.dataset.tab;if(state.user.role==='admin')byId('page-title').textContent=state.tab==='dashboard'?'Transport overview':state.tab==='admin-staff'?'Staff fees':state.tab==='admin-requests'?'Registration requests':state.tab==='admin-announcements'?'Announcements':'QR Code Scanner';else byId('page-title').textContent=state.tab==='announcements'?'Announcements':state.user.role==='student'?'My transport':['bus_staff','public_guest'].includes(state.user.role)?'QR Code Scanner':'Staff transport account';drawTabs();renderTab();}));
 }
 
 function renderTab() {
@@ -110,6 +121,7 @@ function renderTab() {
   if (state.user.role==='admin' && state.tab==='admin-announcements') return renderAdminAnnouncements();
   if (state.user.role==='admin' && state.tab==='admin-test') return renderVerifier({admin:true});
   if (state.user.role==='bus_staff') return renderVerifier();
+  if (state.user.role==='public_guest') return renderVerifier({publicGuest:true});
   return renderAdmin();
 }
 
@@ -132,15 +144,15 @@ async function renderAdminAnnouncements() {
   await load();
 }
 
-function renderVerifier({admin=false}={}) {
-  const history=admin ? '' : `<section class="card history-card"><div class="section-head"><div><div class="eyebrow">RECENT ACTIVITY</div><h2>Verification history</h2></div><span id="history-updated" class="muted small">Updating every 5 seconds</span></div><div id="scan-history" class="table-wrap"></div></section>`;
+function renderVerifier({admin=false, publicGuest=false}={}) {
+  const history=(admin || publicGuest) ? '' : `<section class="card history-card"><div class="section-head"><div><div class="eyebrow">RECENT ACTIVITY</div><h2>Verification history</h2></div><span id="history-updated" class="muted small">Updating every 5 seconds</span></div><div id="scan-history" class="table-wrap"></div></section>`;
   let currentEsp32 = localStorage.getItem('esp32_cam_url');
   if (!currentEsp32 || currentEsp32.includes('10.31.220.') || currentEsp32.includes('192.168.1.100')) {
     currentEsp32 = '10.177.167.14';
     localStorage.setItem('esp32_cam_url', currentEsp32);
   }
   const savedEsp32Url = escapeHtml(currentEsp32);
-  workspace.innerHTML=`<div class="two-col"><section class="card verify-card"><div class="section-head"><div><div class="eyebrow">${admin?'ADMIN · QR TEST':'QR BOARDING CHECK'}</div><h2>Verify QR code</h2></div><span class="mini-badge">${admin?'TEST TOOL':'BUS STAFF'}</span></div>
+  workspace.innerHTML=`<div class="two-col"><section class="card verify-card"><div class="section-head"><div><div class="eyebrow">${admin?'ADMIN · QR TEST':publicGuest?'PUBLIC GUEST · INSTANT SCAN':'QR BOARDING CHECK'}</div><h2>Verify QR code</h2></div><span class="mini-badge">${admin?'TEST TOOL':publicGuest?'PUBLIC ACCESS':'BUS STAFF'}</span></div>
     <p class="muted">Scan a student (6-digit) or staff (8-digit) QR code, or enter ID manually.</p>
     
     <div class="camera-source-selector">

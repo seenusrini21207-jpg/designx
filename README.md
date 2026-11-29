@@ -1,132 +1,85 @@
-# CampusRide: college bus fee check (local demo)
+# CampusRide · College Bus Transport & QR Scanner
 
-This folder contains the College Bus Transport app: Express/MySQL backend, schema and fake seed data, hashed demo passwords, role-protected APIs, and a responsive role-based browser interface.
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com)
+[![GitHub Repository](https://img.shields.io/badge/GitHub-seenusrini21207--jpg%2Fseenu-blue?logo=github)](https://github.com/seenusrini21207-jpg/seenu)
 
-## Environment found
+An intelligent College Bus Transport Desk and high-sensitivity QR Code Scanner system built with Node.js, Express, MySQL, jsQR, and ZXing.
 
-- Node.js `v24.14.0` and npm `11.9.0` are installed. PowerShell blocks the `npm` script shim, so use `npm.cmd` in PowerShell.
-- The `mysql` client was not found on PATH. This does not prove MySQL Server is absent; its Windows service/client install location still needs checking.
-- The original workspace was empty. App files are being kept in `bus-app`.
+---
 
-## Start this first slice
+## 🌐 Live Website Access
 
-In PowerShell:
+- **Public HTTPS Live URL:** [https://cursor-legislation-required-dependence.trycloudflare.com](https://cursor-legislation-required-dependence.trycloudflare.com)
+- **Local Development URL:** [http://localhost:3000](http://localhost:3000)
+
+> Anyone visiting the link can immediately scan QR codes or check verification status — **no login required**!
+
+---
+
+## 🚀 Public Guest Mode (No Login Required)
+
+Public users and visitors can access the scanner directly:
+1. Click **`📷 Launch QR Code Scanner`** on the home page.
+2. Hold any student or staff QR code in view of your camera (or ESP32-CAM stream).
+3. The system scans and displays the real-time boarding eligibility instantly.
+
+---
+
+## ☁️ How to Keep the Website Active 24/7 (Without Your Host Laptop)
+
+To keep the website permanently online even when your computer is turned off, deploy it to a free cloud hosting provider connected to this GitHub repository:
+
+### Option 1: Deploy to Render (Recommended · 100% Free 24/7)
+1. Go to [Render.com](https://render.com) and sign in with your GitHub account.
+2. Click **New +** > **Web Service**.
+3. Select this repository: `seenusrini21207-jpg/seenu`.
+4. Render will automatically detect `render.yaml` or you can configure:
+   - **Environment:** `Node`
+   - **Build Command:** `npm install`
+   - **Start Command:** `node server.js`
+5. **Database Setup:**
+   - Create a free cloud MySQL database on [TiDB Cloud Serverless](https://tidbcloud.com/) or [Aiven](https://aiven.io/).
+   - Copy your connection string into Render's Environment Variables as `DATABASE_URL` (or set `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`).
+6. Click **Deploy Web Service**! Render will give you a permanent URL like `https://campusride-transport.onrender.com` that stays online 24/7 without needing your laptop.
+
+### Option 2: Deploy to Railway
+1. Go to [Railway.app](https://railway.app) and sign in with GitHub.
+2. Click **New Project** > **Deploy from GitHub repo** > `seenusrini21207-jpg/seenu`.
+3. Click **Add Plugin** > **MySQL**. Railway automatically binds `DATABASE_URL`!
+
+---
+
+## 🔑 Demo Accounts & Test Credentials
+
+| Role | Username | Password | Purpose |
+| :--- | :--- | :--- | :--- |
+| **Public User** | *(No login needed)* | *(None)* | Instant QR Scanner & Eligibility Check |
+| **Admin** | `admin` | `admin-demo-123` | Full Dashboard, Roster Management & Annoucements |
+| **Bus Staff** | `staff` | `staff-demo-123` | Boarding Desk & Verification Logs |
+| **Student (Paid)** | `student-paid` *(or `680377`)* | `student-demo-123` | View Transport Status (Eligible) |
+| **Student (Pending)** | `student-pending` *(or `680378`)* | `student-demo-123` | View Transport Status (Fee Pending) |
+| **Staff Passenger** | `staff-stf001` *(or `80000001`)* | `staff-demo-123` | View Daily Transport Rate & Boarding History |
+
+---
+
+## 📷 QR Code Specifications
+
+- **Student QR Code:** 6-digit numeric roll number (e.g., `680377`, `680378`).
+- **Staff QR Code:** 8-digit numeric staff barcode/ID (e.g., `80000001` to `80000005`) or `STF` code.
+- **Payload formats supported:** Plain text, JSON payload `{"rollNumber":"680377"}`, student portal URLs, and raw codes.
+- **Screen & Glare Compensation:** Powered by multi-threshold sweep (`jsQR`) with 360° rotation invariance.
+
+---
+
+## 💻 Local Quick Start
 
 ```powershell
-cd C:\Users\Sayaa\Desktop\CollegeBusTransport\bus-app
+# 1. Install dependencies
 npm.cmd install
+
+# 2. Start server
 npm.cmd start
+
+# 3. Open in browser
+Start-Process "http://localhost:3000"
 ```
-
-Open `http://localhost:3000`. `/api/health` checks MySQL, required tables, and fake demo records. Sign in as Admin, Bus Staff, or Student to open that role's interface.
-
-This remains the normal HTTP development path. For phone camera testing, use the HTTPS steps below; HTTPS is opt-in and does not replace the HTTP command.
-
-## MySQL setup (when MySQL Server is available)
-
-1. Copy `.env.example` to `.env` and enter the local MySQL username and password in `.env`. Never commit `.env`.
-2. Import the schema using MySQL Workbench, or from PowerShell:
-
-   ```powershell
-   mysql -u YOUR_MYSQL_USER -p < database/schema.sql
-   ```
-
-3. Run `npm.cmd run seed` to insert fake records and hashed passwords. Demo accounts are `admin` / `admin-demo-123`, `staff` / `staff-demo-123`, `student-paid` / `student-demo-123`, and `student-pending` / `student-demo-123`.
-
-### Staff and expanded demo records
-
-For an existing database, run the idempotent portal migration before seeding:
-
-```powershell
-npm.cmd run migrate:portal-data
-npm.cmd run seed
-```
-
-The seed retains the original admin, bus staff, and two student accounts, then adds eight fake students (`student-680379` through `student-680386`) and five staff passenger accounts (`staff-stf001` through `staff-stf005`). Their demo passwords are `student-demo-123` and `staff-demo-123`, respectively. These staff passenger records are informational and do not grant bus staff verification permissions. Each fake student has a six-digit roll number and a simulated annual-fee balance. No payment is processed or added to the `payments` table.
-
-Migration and seed operations make JSON backups under `database/backups/` before data changes. To clear saved verification history, run the explicit one-time command below; it backs up and deletes only `scan_records`, does not reset its auto-increment value, and leaves payments and other records alone:
-
-```powershell
-node database/clear-verification-history.js --confirm-clear
-```
-
-Do not run that command if you want to retain existing verification history.
-
-The health endpoint returns only missing setting names, database error codes, missing table names, or missing demo record categories. It never returns the database password.
-
-The demo password values are deliberately simple and must only be used on a local demo. Login sessions use the in-memory Express session store, which resets on server restart and is not suitable for production.
-
-## Passenger registration and sign-in
-
-Apply the idempotent registration migration to an existing database before starting the updated app:
-
-```powershell
-node database/backup-database.js
-npm.cmd run migrate:registration
-```
-
-Choose Admin, Student, or Staff on the sign-in form. Students sign in with their six-digit roll number and staff passengers with their staff ID. Existing seeded student/staff passwords continue to work. New passenger registrations are pending until an admin approves them and assigns a bus and a stop on the requested route. Applicants can check the request status from the sign-in page. Demo bus and route records are supplied by the existing seed; registration does not add transport records.
-
-## Browser features
-
-- Admin: student roster, name/roll search, fee-status filter, summary cards with eligible and pending counts, and recent scans. A separate Manual test tab has barcode scanning and manual roll-number verification. Dashboard activity refreshes every five seconds.
-- Bus Staff: barcode scanning, manual roll-number verification, and recent verification history. The scanner asks you to confirm the decoded text before submitting it.
-- Student: the signed-in account's own fee status, amount due, bus, and stop. The server fetches the record by that account's linked student ID; students cannot query another student's ID.
-- Verification attempts are saved with database timestamps. Unknown IDs remain unknown and are not shown as fee-pending. A database error asks for manual review.
-
-The exact format printed on the college ID has not been identified or tested. ZXing checks common formats, including Code 128, Code 39, Code 93, ITF, Codabar, EAN/UPC, QR, Data Matrix, Aztec, and PDF417. Use a test card or fake barcode first; compare the decoded roll number to the printed roll, and use manual entry if they differ. Real phone-camera behavior still needs device testing.
-
-No real student/payment information belongs in this prototype. Payment, if added, is simulated only. A static barcode cannot prove who is holding the card. This app is for trusted local classroom demos, not public internet use.
-
-## Local HTTPS and phone camera testing
-
-Install mkcert in PowerShell, then reopen PowerShell so the command is on PATH. The upstream project documents Chocolatey and Scoop on Windows; this machine also has WinGet, which can use the `FiloSottile.mkcert` package ID:
-
-```powershell
-winget install --exact --id FiloSottile.mkcert
-mkcert -version
-```
-
-Connect the laptop and phone to the same trusted Wi-Fi or hotspot. In the project folder, run:
-
-```powershell
-npm.cmd run cert:dev
-```
-
-The script lists active IPv4 addresses and asks you to select the laptop's Wi-Fi/hotspot address. Choose the address for the network shared with the phone, not a VPN or virtual adapter. It uses mkcert to trust its local CA in Windows and create an ignored local certificate with `localhost`, loopback, and that selected IP in its subject alternative names. HTTPS binds only to the selected local IP. If the laptop gets a different address later, rerun certificate creation while connected to the network you will use.
-
-Start the HTTPS app in another PowerShell window:
-
-```powershell
-npm.cmd run start:https
-```
-
-Open `https://<the-selected-laptop-IP>:3000` on the phone. The app's API and static assets use relative same-origin paths, so they remain on HTTPS. To keep using HTTP on the laptop, stop the HTTPS process and run `npm.cmd start`, then open `http://localhost:3000`.
-
-Windows Firewall may prompt on first network access. Allow Node.js only on the **Private** network profile if Windows asks and that is the network you trust. Do not disable the firewall, allow Public networks, or configure router port forwarding. Some hotspots isolate connected devices; if the phone cannot reach the laptop, check that both devices are on the same non-isolated network.
-
-### Trusting the local CA on the phone
-
-The phone does not automatically trust mkcert's CA. In PowerShell, find its CA folder and copy only the public CA certificate to a transfer location outside this repository:
-
-```powershell
-$mkcertCaRoot = (mkcert -CAROOT).Trim()
-$desktopPath = [Environment]::GetFolderPath('Desktop')
-Copy-Item (Join-Path $mkcertCaRoot 'rootCA.pem') (Join-Path $desktopPath 'CampusRide-dev-rootCA.pem')
-```
-
-Transfer `CampusRide-dev-rootCA.pem` to the phone using USB. **Never copy `rootCA-key.pem` or `.local-https/server-key.pem` to the phone or anyone else.** Installing a root CA grants trust to certificates issued by that CA, so remove the phone's test CA after testing.
-
-- **iPhone/iPad:** Open the transferred CA file and install the downloaded profile from Settings. Then go to **Settings > General > About > Certificate Trust Settings** and enable full trust for the development root. iOS does not automatically enable SSL trust for manually installed root profiles. [Apple's steps](https://support.apple.com/en-au/102390)
-- **Android:** In Settings, open **Security & privacy > More security settings > Encryption & credentials > Install a certificate > CA certificate** (names vary by Android maker/version), select the transferred root certificate, and follow the device prompts. Google documents manual certificate installation and notes that some menu steps vary by Android version. [Pixel certificate steps](https://support.google.com/pixelphone/answer/2844832?hl=en)
-
-After installing and trusting it, browse to the HTTPS IP URL and confirm the browser shows a secure connection without a certificate warning. Grant camera permission to the browser for that site, sign in as Bus Staff, start the camera, and scan the actual six-digit ID barcode. Confirm the decoded value before submitting. If the phone/browser still shows a trust warning, stop there; do not bypass it. Some device/browser policies do not accept user-installed roots. Use a phone/browser that supports the installed CA, a managed development device with the CA trusted in its system store, or an organization-managed CA and private local DNS name that the phone already trusts. Keep the app on the local network and do not port-forward it.
-
-The HTTPS server, mkcert certificates, and generated private key are local development assets. The project ignores `.local-https/`. Camera permission, certificate trust, and the real college ID format still require testing on the actual phone and card. No camera frames are saved.
-
-## Current limits
-
-The exact barcode printed on the college ID and phone-camera behavior need real-device testing. Admin create/edit/fee-update operations, student announcements and change requests, and simulated payments are not part of the current browser interface.
-
-
-Demo student rolls are six-digit numeric values: paid `680377` and pending `680378`. For an existing database, run `npm.cmd run migrate:rolls` before `npm.cmd run seed`. The migration creates a JSON backup in `database/backups/`, preserves internal student IDs, and updates linked scan-history roll snapshots.

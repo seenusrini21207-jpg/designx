@@ -194,7 +194,7 @@ function extractIdFromText(raw) {
   return s.toUpperCase().slice(0, 80);
 }
 
-app.post('/api/verify', requireRole('admin','bus_staff'), async (req,res) => {
+app.post('/api/verify', async (req,res) => {
   const rawInput = String(req.body?.id || req.body?.rollNumber || req.body?.code || '').trim();
   const idValue = extractIdFromText(rawInput);
   if (!idValue) return res.status(400).json({error:'Enter or scan a QR code, barcode, or ID.'});
@@ -203,6 +203,7 @@ app.post('/api/verify', requireRole('admin','bus_staff'), async (req,res) => {
     await c.beginTransaction(); let payload;
     const isStaffFormat = /^\d{8}$/.test(idValue) || idValue.startsWith('STF');
     const isStudentFormat = /^\d{6}$/.test(idValue);
+    const scannedById = req.session?.user?.id || null;
 
     if (isStaffFormat) {
       let [[staff]]=await c.execute('SELECT id,staff_code,barcode,full_name,department,daily_transport_rate FROM staff WHERE staff_code=? OR barcode=? FOR UPDATE',[idValue,idValue]);
@@ -214,11 +215,11 @@ app.post('/api/verify', requireRole('admin','bus_staff'), async (req,res) => {
       }
       const [[today]]=await c.query('SELECT CURRENT_DATE() boarding_date');
       if (!staff) {
-        const [saved]=await c.execute("INSERT INTO scan_records (roll_number,scan_type,result,scanned_by) VALUES (?,'staff','Unknown/Unable to Verify',?)",[idValue,req.session.user.id]);
+        const [saved]=await c.execute("INSERT INTO scan_records (roll_number,scan_type,result,scanned_by) VALUES (?,'staff','Unknown/Unable to Verify',?)",[idValue,scannedById]);
         const [[scan]]=await c.execute('SELECT created_at FROM scan_records WHERE id=?',[saved.insertId]);
         payload={result:'Unknown/Unable to Verify',notOnRecord:true,isStaff:true,code:idValue,staff:null,createdAt:scan?scan.created_at:today.boarding_date};
       } else {
-        const [saved]=await c.execute("INSERT INTO scan_records (roll_number,staff_id,scan_type,result,scanned_by) VALUES (?,?,'staff','Error',?)",[idValue,staff.id,req.session.user.id]);
+        const [saved]=await c.execute("INSERT INTO scan_records (roll_number,staff_id,scan_type,result,scanned_by) VALUES (?,?,'staff','Error',?)",[idValue,staff.id,scannedById]);
         const [ins]=await c.execute('INSERT INTO staff_boarding_charges (staff_id,boarding_date,daily_rate,amount,scan_record_id) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)',[staff.id,today.boarding_date,staff.daily_transport_rate,staff.daily_transport_rate,saved.insertId]);
         const duplicate=ins.affectedRows===0;
         const [[charge]]=await c.execute('SELECT id,boarding_date,daily_rate,amount,created_at FROM staff_boarding_charges WHERE staff_id=? AND boarding_date=?',[staff.id,today.boarding_date]);
@@ -234,7 +235,7 @@ app.post('/api/verify', requireRole('admin','bus_staff'), async (req,res) => {
         const [[fallbackStaff]]=await c.execute('SELECT id,staff_code,barcode,full_name,department,daily_transport_rate FROM staff WHERE staff_code=? OR barcode=? FOR UPDATE',[idValue,idValue]);
         if (fallbackStaff) {
           const [[today]]=await c.query('SELECT CURRENT_DATE() boarding_date');
-          const [saved]=await c.execute("INSERT INTO scan_records (roll_number,staff_id,scan_type,result,scanned_by) VALUES (?,?,'staff','Error',?)",[idValue,fallbackStaff.id,req.session.user.id]);
+          const [saved]=await c.execute("INSERT INTO scan_records (roll_number,staff_id,scan_type,result,scanned_by) VALUES (?,?,'staff','Error',?)",[idValue,fallbackStaff.id,scannedById]);
           const [ins]=await c.execute('INSERT INTO staff_boarding_charges (staff_id,boarding_date,daily_rate,amount,scan_record_id) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)',[fallbackStaff.id,today.boarding_date,fallbackStaff.daily_transport_rate,fallbackStaff.daily_transport_rate,saved.insertId]);
           const duplicate=ins.affectedRows===0;
           const [[charge]]=await c.execute('SELECT id,boarding_date,daily_rate,amount,created_at FROM staff_boarding_charges WHERE staff_id=? AND boarding_date=?',[fallbackStaff.id,today.boarding_date]);
@@ -243,13 +244,13 @@ app.post('/api/verify', requireRole('admin','bus_staff'), async (req,res) => {
           payload={result,staff:{code:fallbackStaff.staff_code,barcode:fallbackStaff.barcode,full_name:fallbackStaff.full_name,department:fallbackStaff.department,daily_transport_rate:fallbackStaff.daily_transport_rate},charge,duplicate,createdAt:today.boarding_date};
         } else {
           const scanType = isStudentFormat ? 'student' : 'unknown';
-          const [saved]=await c.execute("INSERT INTO scan_records (roll_number,student_id,scan_type,result,scanned_by,bus_id) VALUES (?,NULL,?, 'Unknown/Unable to Verify',?,NULL)",[idValue,scanType,req.session.user.id]);
+          const [saved]=await c.execute("INSERT INTO scan_records (roll_number,student_id,scan_type,result,scanned_by,bus_id) VALUES (?,NULL,?, 'Unknown/Unable to Verify',?,NULL)",[idValue,scanType,scannedById]);
           const [[scan]]=await c.execute('SELECT created_at FROM scan_records WHERE id=?',[saved.insertId]);
           payload={result:'Unknown/Unable to Verify',notOnRecord:true,isStudent:isStudentFormat,code:idValue,student:null,createdAt:scan?scan.created_at:new Date()};
         }
       } else {
         const result=student.fee_status==='Paid'?'Eligible':'Fee Pending';
-        const [saved]=await c.execute("INSERT INTO scan_records (roll_number,student_id,scan_type,result,scanned_by,bus_id) VALUES (?,?,'student',?,?,NULL)",[idValue,student.id,result,req.session.user.id]);
+        const [saved]=await c.execute("INSERT INTO scan_records (roll_number,student_id,scan_type,result,scanned_by,bus_id) VALUES (?,?,'student',?,?,NULL)",[idValue,student.id,result,scannedById]);
         const [[scan]]=await c.execute('SELECT created_at FROM scan_records WHERE id=?',[saved.insertId]);
         payload={result,student,createdAt:scan.created_at};
       }
