@@ -834,6 +834,8 @@ if (httpsMode) {
     console.error(`HTTPS startup failed: ${error.message}. Run npm.cmd run cert:dev first.`);
     process.exitCode = 1;
   }
-} else {
+} else if (!process.env.VERCEL) {
   app.listen(port, '0.0.0.0', () => console.log(`College Bus demo listening on http://0.0.0.0:${port}`));
 }
+
+module.exports = app;

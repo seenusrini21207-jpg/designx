@@ -1,5 +1,6 @@
-# CampusRide · College Bus Transport & QR Scanner
+# CampusRide · College Bus Transit & QR Boarding Gate
 
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/seenusrini21207-jpg/seenu)
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com)
 [![GitHub Repository](https://img.shields.io/badge/GitHub-seenusrini21207--jpg%2Fseenu-blue?logo=github)](https://github.com/seenusrini21207-jpg/seenu)
 
@@ -19,25 +20,28 @@ An intelligent College Bus Transport Desk and high-sensitivity QR Code Scanner s
 ## 🚀 Public Guest Mode (No Login Required)
 
 Public users and visitors can access the scanner directly:
-1. Click **`📷 Launch QR Code Scanner`** on the home page.
+1. Click **`🚌 Launch Bus QR Scanner`** on the home page.
 2. Hold any student or staff QR code in view of your camera (or ESP32-CAM stream).
 3. The system scans and displays the real-time boarding eligibility instantly.
 
 ---
 
-## ☁️ How to Keep the Website Active 24/7 (Without Your Host Laptop)
+## ☁️ How to Deploy on Vercel Server (1-Click)
 
-To keep the website permanently online even when your computer is turned off, deploy it to a free cloud hosting provider connected to this GitHub repository:
+The repository is configured for **Vercel Serverless Hosting** (`vercel.json` + `api/index.js` + static edge CDN).
 
-### Option 1: Deploy to Render (Recommended · 100% Free 24/7)
-1. Go to [Render.com](https://render.com) and sign in with your GitHub account.
-2. Click **New +** > **Web Service**.
-3. Select this repository: `seenusrini21207-jpg/seenu`.
-4. Render will automatically detect `render.yaml` or you can configure:
-   - **Environment:** `Node`
-   - **Build Command:** `npm install`
-   - **Start Command:** `node server.js`
-5. **Database Setup:**
+### Step 1: 1-Click Import to Vercel
+1. Open [**Vercel New Project**](https://vercel.com/new/clone?repository-url=https://github.com/seenusrini21207-jpg/seenu).
+2. Sign in with your GitHub account: **`seenusrini21207-jpg`**.
+3. Select your repository: **`seenu`**.
+4. Click **Create** / **Deploy**. Vercel will build and assign you an instant live URL:
+   `https://seenu.vercel.app` (or custom name).
+
+### Step 2: Connect Cloud Database (Optional for persistent multi-user data)
+In Vercel **Project Settings** > **Environment Variables**, add:
+- `DATABASE_URL` = Your MySQL connection string (e.g. from [TiDB Cloud Free Serverless](https://tidbcloud.com/) or [Aiven MySQL](https://aiven.io/)).
+
+---
    - Create a free cloud MySQL database on [TiDB Cloud Serverless](https://tidbcloud.com/) or [Aiven](https://aiven.io/).
    - Copy your connection string into Render's Environment Variables as `DATABASE_URL` (or set `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`).
 6. Click **Deploy Web Service**! Render will give you a permanent URL like `https://campusride-transport.onrender.com` that stays online 24/7 without needing your laptop.
