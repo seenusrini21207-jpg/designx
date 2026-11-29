@@ -403,6 +403,156 @@ function showResult(title,detail,kind) {
   }
 }
 
+function handleScannedResult(res) {
+  if (!res) return false;
+  const rawVal = String(res.getText?.() || res.code || '').trim();
+  if (!rawVal) return false;
+
+  const validId = extractValidId(rawVal);
+  const status = byId('scanner-message');
+  if (validId) {
+    const now = Date.now();
+    if (state.lastScannedCode === validId && (now - state.lastScanTimestamp < 3000)) {
+      return false;
+    }
+    state.lastScannedCode = validId;
+    state.lastScanTimestamp = now;
+
+    playScanBeep();
+    if (status) status.textContent = `QR code detected: ${validId}! Verifying with database…`;
+    const input = byId('roll-input');
+    if (input) input.value = validId;
+    if (!state.autoScan) {
+      stopScanner();
+    }
+    byId('verify-form')?.requestSubmit();
+    return true;
+  } else {
+    if (status) status.textContent = `Read code: "${rawVal.slice(0, 30)}". Looking for 6-digit roll or STF ID.`;
+    const input = byId('roll-input');
+    if (input) input.value = rawVal.slice(0, 20);
+    return false;
+  }
+}
+
+function decodeFrameFromCanvas(targetCanvas) {
+  if (!targetCanvas || targetCanvas.width < 25 || targetCanvas.height < 25) return null;
+  const w = targetCanvas.width;
+  const h = targetCanvas.height;
+  const targetCtx = targetCanvas.getContext('2d', { willReadFrequently: true });
+  if (!targetCtx) return null;
+
+  let imgData;
+  try {
+    imgData = targetCtx.getImageData(0, 0, w, h);
+  } catch (_) {
+    return null;
+  }
+
+  // 1. Direct jsQR on full frame
+  if (typeof jsQR !== 'undefined') {
+    try {
+      const qr = jsQR(imgData.data, w, h, { inversionAttempts: 'attemptBoth' });
+      if (qr && qr.data) return { getText: () => qr.data, getBarcodeFormat: () => 'QR_CODE' };
+    } catch (_) {}
+  }
+
+  // Helper: try jsQR on region with padding and multi-threshold sweep
+  function tryQrDecodeRegion(x0, y0, cw, ch) {
+    if (typeof jsQR === 'undefined' || cw < 25 || ch < 25) return null;
+    const pad = 24;
+    const pw = cw + pad * 2;
+    const ph = ch + pad * 2;
+    const padded = new Uint8ClampedArray(pw * ph * 4);
+    padded.fill(255);
+
+    for (let y = 0; y < ch; y++) {
+      for (let x = 0; x < cw; x++) {
+        const src = ((y0 + y) * w + (x0 + x)) * 4;
+        const dst = ((pad + y) * pw + (pad + x)) * 4;
+        padded[dst] = imgData.data[src];
+        padded[dst + 1] = imgData.data[src + 1];
+        padded[dst + 2] = imgData.data[src + 2];
+        padded[dst + 3] = 255;
+      }
+    }
+
+    // Direct jsQR on padded region
+    let q = jsQR(padded, pw, ph, { inversionAttempts: 'attemptBoth' });
+    if (q && q.data) return { getText: () => q.data, getBarcodeFormat: () => 'QR_CODE' };
+
+    // Multi-threshold sweep (essential for phone screens with backlight glow and variable lighting)
+    for (const t of [95, 85, 105, 120, 75, 135]) {
+      const bin = new Uint8ClampedArray(pw * ph * 4);
+      for (let i = 0; i < pw * ph; i++) {
+        const o = i * 4;
+        const lum = (padded[o] * 77 + padded[o + 1] * 150 + padded[o + 2] * 29) >> 8;
+        const val = lum < t ? 0 : 255;
+        bin[o] = val; bin[o + 1] = val; bin[o + 2] = val; bin[o + 3] = 255;
+      }
+      q = jsQR(bin, pw, ph, { inversionAttempts: 'attemptBoth' });
+      if (q && q.data) return { getText: () => q.data, getBarcodeFormat: () => 'QR_CODE' };
+
+      // Check 270 deg rotation (common phone angle)
+      const r270 = new Uint8ClampedArray(pw * ph * 4);
+      for (let y = 0; y < ph; y++) {
+        for (let x = 0; x < pw; x++) {
+          const src = (y * pw + x) * 4;
+          const nx = y;
+          const ny = pw - 1 - x;
+          const dst = (ny * ph + nx) * 4;
+          r270[dst] = bin[src]; r270[dst + 1] = bin[src + 1]; r270[dst + 2] = bin[src + 2]; r270[dst + 3] = 255;
+        }
+      }
+      q = jsQR(r270, ph, pw, { inversionAttempts: 'attemptBoth' });
+      if (q && q.data) return { getText: () => q.data, getBarcodeFormat: () => 'QR_CODE' };
+
+      // Check 90 deg rotation
+      const r90 = new Uint8ClampedArray(pw * ph * 4);
+      for (let y = 0; y < ph; y++) {
+        for (let x = 0; x < pw; x++) {
+          const src = (y * pw + x) * 4;
+          const nx = ph - 1 - y;
+          const ny = x;
+          const dst = (ny * ph + nx) * 4;
+          r90[dst] = bin[src]; r90[dst + 1] = bin[src + 1]; r90[dst + 2] = bin[src + 2]; r90[dst + 3] = 255;
+        }
+      }
+      q = jsQR(r90, ph, pw, { inversionAttempts: 'attemptBoth' });
+      if (q && q.data) return { getText: () => q.data, getBarcodeFormat: () => 'QR_CODE' };
+    }
+    return null;
+  }
+
+  // 2. Center crops at multiple scale factors
+  const sizes = [
+    Math.min(Math.round(w * 0.72), Math.round(h * 0.72)),
+    Math.min(Math.round(w * 0.88), Math.round(h * 0.88)),
+    Math.min(Math.round(w * 0.55), Math.round(h * 0.55))
+  ];
+  for (const cropSize of sizes) {
+    const cx = Math.round((w - cropSize) / 2);
+    const cy = Math.round((h - cropSize) / 2);
+    const inset = Math.round(cropSize * 0.05);
+    const res = tryQrDecodeRegion(cx + inset, cy + inset, cropSize - inset * 2, cropSize - inset * 2);
+    if (res) return res;
+  }
+
+  // Region decode on full image
+  const fullR = tryQrDecodeRegion(0, 0, w, h);
+  if (fullR) return fullR;
+
+  // 3. Fallback: ZXing MultiFormatReader
+  if (state.reader) {
+    try {
+      const res = state.reader.decodeFromCanvas(targetCanvas);
+      if (res) return res;
+    } catch (_) {}
+  }
+
+  return null;
+}
+
 async function startScanner() {
   if (state.cameraMode === 'esp32') {
     return startEsp32Scanner();
@@ -442,32 +592,39 @@ async function startScanner() {
     ]);
     state.reader=new ZXingBrowser.BrowserMultiFormatReader(hints);
     state.scanControls=await state.reader.decodeFromConstraints(constraints,byId('camera-video'),(result,error)=>{
-      if (!result) {
-        if(error && !['NotFoundException','ChecksumException','FormatException'].includes(error.name))status.textContent='The camera could not read this frame. Keep the QR code steady and well lit, or use manual entry.';
-        return;
-      }
+      if (!result) return;
       const rawText=String(result.getText()||'').trim();
       const validId=extractValidId(rawText);
       if (!validId) return;
-
-      const now = Date.now();
-      if (state.lastScannedCode === validId && (now - state.lastScanTimestamp < 3000)) {
-        return;
-      }
-      state.lastScannedCode = validId;
-      state.lastScanTimestamp = now;
-
-      playScanBeep();
-      if (!state.autoScan) {
-        stopScanner();
-        byId('camera-placeholder')?.classList.add('hidden');
-      }
-      const fmt = result.getBarcodeFormat?.();
-      const fmtName = (fmt === 11 || String(fmt).includes('QR')) ? 'QR code' : 'code';
-      status.textContent=`Decoded ${fmtName}: ${validId}. Verifying with database…`;
-      byId('roll-input').value=validId;
-      byId('verify-form').requestSubmit();
+      handleScannedResult({ getText: () => validId, getBarcodeFormat: () => result.getBarcodeFormat?.() });
     });
+
+    // High-speed companion QR loop (using jsQR with threshold sweep & rotations)
+    const video = byId('camera-video');
+    const vCanvas = document.createElement('canvas');
+    state.videoScanActive = true;
+    const scanVideoLoop = () => {
+      if (!state.videoScanActive || !state.scanControls) return;
+      if (video && video.videoWidth > 40 && !state.verifying) {
+        vCanvas.width = video.videoWidth;
+        vCanvas.height = video.videoHeight;
+        const vCtx = vCanvas.getContext('2d', { willReadFrequently: true });
+        if (vCtx) {
+          vCtx.drawImage(video, 0, 0, vCanvas.width, vCanvas.height);
+          const r = decodeFrameFromCanvas(vCanvas);
+          if (r && handleScannedResult(r)) {
+            return;
+          }
+        }
+      }
+      setTimeout(() => {
+        if (state.videoScanActive && state.scanControls) {
+          requestAnimationFrame(scanVideoLoop);
+        }
+      }, 120);
+    };
+    requestAnimationFrame(scanVideoLoop);
+
     byId('camera-placeholder').classList.add('hidden'); byId('stop-camera').disabled=false; status.textContent='Camera is active. Align QR code within frame; student (6-digit) and staff (8-digit) QR codes are detected instantly.';
     state.scanTimer=setTimeout(()=>{if(state.scanControls)status.textContent='No QR code detected yet. Ensure good lighting or hold closer, or enter the ID manually.';},15000);
   } catch (error) {
@@ -656,73 +813,7 @@ function startEsp32Scanner() {
   }
 
   async function doDecode() {
-    // 1. Native hardware-accelerated BarcodeDetector
-    if (nativeDetector) {
-      try {
-        const barcodes = await nativeDetector.detect(canvas);
-        if (barcodes && barcodes.length > 0 && barcodes[0].rawValue) {
-          return { getText: () => barcodes[0].rawValue, getBarcodeFormat: () => barcodes[0].format };
-        }
-      } catch (_) {}
-    }
-
-    // 2. ZXing library full frame
-    let res = null;
-    try {
-      res = reader.decodeFromCanvas(canvas);
-      if (res) return res;
-    } catch (_) {}
-
-    // 3. High-contrast square center crop where QR targeting reticle is aligned
-    if (canvas.width > 100) {
-      try {
-        const cropSize = Math.min(Math.round(canvas.width * 0.72), Math.round(canvas.height * 0.72));
-        const cx = Math.round((canvas.width - cropSize) / 2);
-        const cy = Math.round((canvas.height - cropSize) / 2);
-        cropCanvas.width = cropSize;
-        cropCanvas.height = cropSize;
-        cropCtx.drawImage(canvas, cx, cy, cropSize, cropSize, 0, 0, cropSize, cropSize);
-
-        if (nativeDetector) {
-          const cBarcodes = await nativeDetector.detect(cropCanvas);
-          if (cBarcodes && cBarcodes.length > 0 && cBarcodes[0].rawValue) {
-            return { getText: () => cBarcodes[0].rawValue, getBarcodeFormat: () => cBarcodes[0].format };
-          }
-        }
-
-        res = reader.decodeFromCanvas(cropCanvas);
-      } catch (_) {}
-    }
-    return res;
-  }
-
-  function handleScannedResult(res) {
-    if (!res) return false;
-    const rawVal = String(res.getText?.() || res.code || '').trim();
-    if (!rawVal) return false;
-
-    const validId = extractValidId(rawVal);
-    if (validId) {
-      const now = Date.now();
-      if (state.lastScannedCode === validId && (now - state.lastScanTimestamp < 3000)) {
-        return false;
-      }
-      state.lastScannedCode = validId;
-      state.lastScanTimestamp = now;
-
-      playScanBeep();
-      status.textContent = `QR code detected: ${validId}! Verifying with database…`;
-      byId('roll-input').value = validId;
-      if (!state.autoScan) {
-        stopScanner();
-      }
-      byId('verify-form').requestSubmit();
-      return true;
-    } else {
-      status.textContent = `Read code: "${rawVal.slice(0, 30)}". Looking for 6-digit roll or STF ID.`;
-      byId('roll-input').value = rawVal.slice(0, 20);
-      return false;
-    }
+    return decodeFrameFromCanvas(canvas);
   }
 
   // Hook manual snap button
@@ -819,6 +910,7 @@ function stopScanner() {
   clearTimeout(state.scanTimer); state.scanTimer = null;
   if (state.esp32Timer) { clearInterval(state.esp32Timer); state.esp32Timer = null; }
   state.esp32Active = false;
+  state.videoScanActive = false;
   try { state.scanControls?.stop(); } catch { /* Camera may already have stopped. */ }
   state.scanControls = null;
 

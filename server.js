@@ -9,6 +9,7 @@ const express = require('express');
 const session = require('express-session');
 const bcrypt = require('bcryptjs');
 const jpeg = require('jpeg-js');
+const jsQR = require('jsqr');
 const {
   MultiFormatReader,
   BarcodeFormat,
@@ -465,17 +466,110 @@ app.post('/api/esp32/decode', (req, res) => {
   }
 });
 
-// Function to decode 1D/2D barcodes or QR codes from a raw JPEG buffer using jpeg-js and @zxing/library
+// Function to decode 1D/2D barcodes or QR codes from a raw JPEG buffer using jsQR, jpeg-js and @zxing/library
 function decodeBarcodeFromJpeg(buffer) {
   try {
     const raw = jpeg.decode(buffer, { useTArray: true });
     if (!raw || !raw.data || !raw.width || !raw.height) return null;
-    const len = raw.width * raw.height;
+    const w = raw.width;
+    const h = raw.height;
+
+    // Helper: try jsQR with quiet zone padding and multi-threshold sweep
+    function tryQrDecodeRegion(x0, y0, cw, ch) {
+      if (cw < 30 || ch < 30) return null;
+      const pad = 24;
+      const pw = cw + pad * 2;
+      const ph = ch + pad * 2;
+      const padded = new Uint8ClampedArray(pw * ph * 4);
+      padded.fill(255);
+
+      for (let y = 0; y < ch; y++) {
+        for (let x = 0; x < cw; x++) {
+          const src = ((y0 + y) * w + (x0 + x)) * 4;
+          const dst = ((pad + y) * pw + (pad + x)) * 4;
+          padded[dst] = raw.data[src];
+          padded[dst + 1] = raw.data[src + 1];
+          padded[dst + 2] = raw.data[src + 2];
+          padded[dst + 3] = 255;
+        }
+      }
+
+      // Direct jsQR
+      let q = jsQR(padded, pw, ph, { inversionAttempts: 'attemptBoth' });
+      if (q && q.data) return q.data.trim();
+
+      // Multi-threshold sweep (essential for phone screens with backlight glare)
+      for (const t of [95, 85, 105, 120, 75, 135]) {
+        const bin = new Uint8ClampedArray(pw * ph * 4);
+        for (let i = 0; i < pw * ph; i++) {
+          const o = i * 4;
+          const lum = (padded[o] * 77 + padded[o + 1] * 150 + padded[o + 2] * 29) >> 8;
+          const val = lum < t ? 0 : 255;
+          bin[o] = val; bin[o + 1] = val; bin[o + 2] = val; bin[o + 3] = 255;
+        }
+        q = jsQR(bin, pw, ph, { inversionAttempts: 'attemptBoth' });
+        if (q && q.data) return q.data.trim();
+
+        // Check 270 deg rotation
+        const r270 = new Uint8ClampedArray(pw * ph * 4);
+        for (let y = 0; y < ph; y++) {
+          for (let x = 0; x < pw; x++) {
+            const src = (y * pw + x) * 4;
+            const nx = y;
+            const ny = pw - 1 - x;
+            const dst = (ny * ph + nx) * 4;
+            r270[dst] = bin[src]; r270[dst + 1] = bin[src + 1]; r270[dst + 2] = bin[src + 2]; r270[dst + 3] = 255;
+          }
+        }
+        q = jsQR(r270, ph, pw, { inversionAttempts: 'attemptBoth' });
+        if (q && q.data) return q.data.trim();
+
+        // Check 90 deg rotation
+        const r90 = new Uint8ClampedArray(pw * ph * 4);
+        for (let y = 0; y < ph; y++) {
+          for (let x = 0; x < pw; x++) {
+            const src = (y * pw + x) * 4;
+            const nx = ph - 1 - y;
+            const ny = x;
+            const dst = (ny * ph + nx) * 4;
+            r90[dst] = bin[src]; r90[dst + 1] = bin[src + 1]; r90[dst + 2] = bin[src + 2]; r90[dst + 3] = 255;
+          }
+        }
+        q = jsQR(r90, ph, pw, { inversionAttempts: 'attemptBoth' });
+        if (q && q.data) return q.data.trim();
+      }
+      return null;
+    }
+
+    // 1. Direct jsQR on full frame
+    const qFull = jsQR(raw.data, w, h, { inversionAttempts: 'attemptBoth' });
+    if (qFull && qFull.data) return qFull.data.trim();
+
+    // 2. Center crops at different scale factors
+    const sizes = [
+      Math.min(Math.round(w * 0.72), Math.round(h * 0.72)),
+      Math.min(Math.round(w * 0.88), Math.round(h * 0.88)),
+      Math.min(Math.round(w * 0.55), Math.round(h * 0.55))
+    ];
+    for (const cropSize of sizes) {
+      const cx = Math.round((w - cropSize) / 2);
+      const cy = Math.round((h - cropSize) / 2);
+      const inset = Math.round(cropSize * 0.06);
+      const res = tryQrDecodeRegion(cx + inset, cy + inset, cropSize - inset * 2, cropSize - inset * 2);
+      if (res) return res;
+    }
+
+    // Also try full image through region decoder
+    const fullRes = tryQrDecodeRegion(0, 0, w, h);
+    if (fullRes) return fullRes;
+
+    // 3. Fallback to ZXing MultiFormatReader for 1D barcodes
+    const len = w * h;
     const int32Arr = new Int32Array(len);
     for (let i = 0; i < len; i++) {
       int32Arr[i] = (raw.data[i * 4] << 16) | (raw.data[i * 4 + 1] << 8) | raw.data[i * 4 + 2];
     }
-    const src = new RGBLuminanceSource(int32Arr, raw.width, raw.height);
+    const src = new RGBLuminanceSource(int32Arr, w, h);
     const bitmap = new BinaryBitmap(new HybridBinarizer(src));
     const reader = new MultiFormatReader();
     const hints = new Map();
@@ -715,6 +809,7 @@ app.get('/api/esp32/firmware', (_req, res) => {
 });
 
 app.use('/vendor/zxing', express.static(path.join(__dirname, 'node_modules/@zxing/browser/umd')));
+app.use('/vendor/jsqr', express.static(path.join(__dirname, 'node_modules/jsqr/dist')));
 app.use(express.static(path.join(__dirname, 'public'), {
   maxAge: 0,
   setHeaders: (res) => {
