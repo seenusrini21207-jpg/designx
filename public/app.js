@@ -274,7 +274,7 @@ async function submitVerification(event) {
   event.preventDefault();
   if(state.verifying)return;
   const input=byId('roll-input'); const value=input.value.trim(); const button=event.currentTarget.querySelector('button');
-  if (!(/^\d{6}$/.test(value)||/^STF\d{3,17}$/i.test(value))) { showResult('Unable to Verify','Enter a six-digit roll number or staff ID such as STF001.','unknown'); return; }
+  if (!value) { showResult('Unable to Verify','Enter or scan a barcode/ID to verify.','unknown'); return; }
   state.verifying=true; button.disabled=true; button.textContent='Checking…';
   try {
     const result=await api('/api/verify',{method:'POST',body:JSON.stringify({id:value})});
@@ -293,11 +293,21 @@ function renderVerificationResult(data) {
     fetch(`/api/esp32/feedback?url=${encodeURIComponent(espUrl)}&status=${isApproved ? 'approved' : 'rejected'}`).catch(() => {});
   }
 
+  const scannedVal = String(byId('roll-input')?.value || data.code || '').trim();
+
   if (data.staff) { const c=data.charge||{}; const title=data.duplicate?'ALREADY CHARGED TODAY':'STAFF BOARDING RECORDED'; const detail=`${data.staff.full_name} · ${data.staff.staff_code} · ${data.staff.department} · Daily rate ₹${Number(data.staff.daily_transport_rate).toFixed(2)} · ${data.duplicate?'Today’s charge':'Daily charge'} ₹${Number(c.amount||0).toFixed(2)} · ${String(c.boarding_date||data.createdAt||'').slice(0,10)}`; showResult(title,detail,data.duplicate?'pending':'success'); return; }
   const student=data.student; let title, detail, kind;
   if (data.result==='Eligible') { title='ELIGIBLE TO BOARD'; detail='Transport fee is paid.'; kind='success'; }
   else if (data.result==='Fee Pending') { title='NOT ELIGIBLE — FEE PENDING'; detail=`Pending amount: ₹${Number(student?.amount_due||0).toLocaleString('en-IN')}.`; kind='pending'; }
-  else { title='UNABLE TO VERIFY — MANUAL REVIEW REQUIRED'; detail=String(byId('roll-input')?.value||'').toUpperCase().startsWith('STF')?'No matching staff record was found. No charge was created.':'No matching student record was found. This is not a fee-pending result.'; kind='unknown'; }
+  else if (data.notOnRecord || !student) {
+    title=`NOT ON RECORD (${scannedVal || 'UNKNOWN'})`;
+    detail=`Barcode "${scannedVal || data.code || 'Code'}" scanned successfully, but no matching student or staff record was found. Scan attempt recorded.`;
+    kind='unknown';
+  } else {
+    title='UNABLE TO VERIFY — MANUAL REVIEW REQUIRED';
+    detail=scannedVal.toUpperCase().startsWith('STF')?'No matching staff record was found. No charge was created.':'No matching student record was found.';
+    kind='unknown';
+  }
   if (student) detail+=` ${student.full_name} · ${student.roll_number}${student.bus_name?` · ${student.bus_name}`:''}${student.stop_name?` · ${student.stop_name}`:''}`;
   const time=data.createdAt ? `Saved ${dateTime(data.createdAt)}` : 'Attempt saved';
   showResult(title,`${detail} ${time}`,kind);
@@ -305,7 +315,7 @@ function renderVerificationResult(data) {
 function showCameraBanner(title, detail, kind) {
   const badge = byId('scan-badge');
   if (!badge) return;
-  const icon = kind === 'success' ? '✅' : kind === 'pending' ? '⚠️' : '❌';
+  const icon = kind === 'success' ? '✅' : kind === 'pending' ? '⚠️' : 'ℹ️';
   badge.textContent = `${icon} ${title}`;
   badge.className = `scan-badge banner-${kind}`;
   setTimeout(() => {
@@ -419,9 +429,8 @@ function extractValidId(raw) {
   if (mRoll) return mRoll[1];
   const mStf = s.match(/\b(STF\d{3,17})\b/i);
   if (mStf) return mStf[1].toUpperCase();
-  const clean = s.replace(/[^A-Za-z0-9]/g, '');
-  if (clean.length >= 4 && clean.length <= 20) return clean;
-  return null;
+  // Return any barcode verbatim (EAN-13, UPC, Code 128, QR, Code 39, alphanumeric, product barcode)
+  return s;
 }
 
 function startEsp32Scanner() {

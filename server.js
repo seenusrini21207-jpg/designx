@@ -159,45 +159,47 @@ app.post('/api/verify-old', requireRole('admin','bus_staff'), async (req,res) =>
   } catch { res.status(503).json({ result:'Unknown/Unable to Verify', error:'Unable to Verify — Manual Review Required.' }); }
 });
 app.post('/api/verify', requireRole('admin','bus_staff'), async (req,res) => {
-  const idValue=String(req.body?.id||req.body?.rollNumber||'').trim().toUpperCase();
-  if (!/^\d{6}$/.test(idValue)&&!/^STF\d{3,17}$/.test(idValue)) return res.status(400).json({error:'Enter a six-digit student roll number or staff ID such as STF001.'});
+  const idValue=String(req.body?.id||req.body?.rollNumber||'').trim().toUpperCase().slice(0,80);
+  if (!idValue) return res.status(400).json({error:'Enter or scan a barcode/ID.'});
   const c=await db.getConnection();
   try {
     await c.beginTransaction(); let payload;
     if (idValue.startsWith('STF')) {
       const [[staff]]=await c.execute('SELECT id,staff_code,full_name,department,daily_transport_rate FROM staff WHERE staff_code=? FOR UPDATE',[idValue]);
       const [[today]]=await c.query('SELECT CURRENT_DATE() boarding_date');
-      if (!staff) { await c.execute("INSERT INTO scan_records (roll_number,scan_type,result,scanned_by) VALUES (?,'unknown','Unknown/Unable to Verify',?)",[idValue,req.session.user.id]); payload={result:'Unknown/Unable to Verify',staff:null,createdAt:today.boarding_date}; }
-      else {
+      if (!staff) {
+        const [saved]=await c.execute("INSERT INTO scan_records (roll_number,scan_type,result,scanned_by) VALUES (?,'unknown','Unknown/Unable to Verify',?)",[idValue,req.session.user.id]);
+        const [[scan]]=await c.execute('SELECT created_at FROM scan_records WHERE id=?',[saved.insertId]);
+        payload={result:'Unknown/Unable to Verify',notOnRecord:true,code:idValue,staff:null,createdAt:scan?scan.created_at:today.boarding_date};
+      } else {
         const [saved]=await c.execute("INSERT INTO scan_records (roll_number,staff_id,scan_type,result,scanned_by) VALUES (?,?,'staff','Error',?)",[idValue,staff.id,req.session.user.id]);
         const [ins]=await c.execute('INSERT INTO staff_boarding_charges (staff_id,boarding_date,daily_rate,amount,scan_record_id) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)',[staff.id,today.boarding_date,staff.daily_transport_rate,staff.daily_transport_rate,saved.insertId]);
-        const duplicate=ins.affectedRows===0; const [[charge]]=await c.execute('SELECT id,boarding_date,daily_rate,amount,created_at FROM staff_boarding_charges WHERE staff_id=? AND boarding_date=?',[staff.id,today.boarding_date]);
-        const result=duplicate?'Already charged today':'Staff boarding recorded'; await c.execute('UPDATE scan_records SET result=?,charge_id=? WHERE id=?',[result,charge.id,saved.insertId]); payload={result,staff,charge,duplicate,createdAt:today.boarding_date};
+        const duplicate=ins.affectedRows===0;
+        const [[charge]]=await c.execute('SELECT id,boarding_date,daily_rate,amount,created_at FROM staff_boarding_charges WHERE staff_id=? AND boarding_date=?',[staff.id,today.boarding_date]);
+        const result=duplicate?'Already charged today':'Staff boarding recorded';
+        await c.execute('UPDATE scan_records SET result=?,charge_id=? WHERE id=?',[result,charge.id,saved.insertId]);
+        payload={result,staff,charge,duplicate,createdAt:today.boarding_date};
       }
     } else {
       const [rows]=await c.execute('SELECT s.id,s.roll_number,s.full_name,s.department,s.annual_fee,s.amount_paid,s.fee_status,s.amount_due,b.bus_name,st.stop_name FROM students s LEFT JOIN buses b ON b.id=s.bus_id LEFT JOIN stops st ON st.id=s.stop_id WHERE s.roll_number=?',[idValue]);
-      const student=rows[0]||null; const result=!student?'Unknown/Unable to Verify':student.fee_status==='Paid'?'Eligible':'Fee Pending';
-      const [saved]=await c.execute("INSERT INTO scan_records (roll_number,student_id,scan_type,result,scanned_by,bus_id) VALUES (?,?,'student',?,?,NULL)",[idValue,student?.id||null,result,req.session.user.id]); const [[scan]]=await c.execute('SELECT created_at FROM scan_records WHERE id=?',[saved.insertId]); payload={result,student,createdAt:scan.created_at};
+      const student=rows[0]||null;
+      if (!student) {
+        // Barcode is not a known student roll number
+        const [saved]=await c.execute("INSERT INTO scan_records (roll_number,student_id,scan_type,result,scanned_by,bus_id) VALUES (?,NULL,'unknown','Unknown/Unable to Verify',?,NULL)",[idValue,req.session.user.id]);
+        const [[scan]]=await c.execute('SELECT created_at FROM scan_records WHERE id=?',[saved.insertId]);
+        payload={result:'Unknown/Unable to Verify',notOnRecord:true,code:idValue,student:null,createdAt:scan?scan.created_at:new Date()};
+      } else {
+        const result=student.fee_status==='Paid'?'Eligible':'Fee Pending';
+        const [saved]=await c.execute("INSERT INTO scan_records (roll_number,student_id,scan_type,result,scanned_by,bus_id) VALUES (?,?,'student',?,?,NULL)",[idValue,student.id,result,req.session.user.id]);
+        const [[scan]]=await c.execute('SELECT created_at FROM scan_records WHERE id=?',[saved.insertId]);
+        payload={result,student,createdAt:scan.created_at};
+      }
     }
     await c.commit(); res.json(payload);
   } catch { await c.rollback().catch(()=>{}); res.status(503).json({result:'Unknown/Unable to Verify',error:'Unable to Verify — Try Again.'}); } finally {c.release();}
 });
 app.get('/api/staff/scans', requireRole('admin','bus_staff'), async (_req,res) => {
   try { const [rows]=await db.query('SELECT sr.id,sr.roll_number,sr.scan_type,s.full_name student_name,stf.full_name staff_name,sr.result,b.bus_name,sr.created_at FROM scan_records sr LEFT JOIN students s ON s.id=sr.student_id LEFT JOIN staff stf ON stf.id=sr.staff_id LEFT JOIN buses b ON b.id=sr.bus_id ORDER BY sr.created_at DESC LIMIT 50'); res.json({scans:rows}); } catch {res.status(503).json({error:'Verification history unavailable.'});}
-});
-app.get('/api/staff/scans', requireRole('bus_staff'), async (_req,res) => {
-  try {
-    const [rows] = await db.query('SELECT sr.id,sr.roll_number,s.full_name,sr.result,b.bus_name,sr.created_at FROM scan_records sr LEFT JOIN students s ON s.id=sr.student_id LEFT JOIN buses b ON b.id=sr.bus_id ORDER BY sr.created_at DESC LIMIT 50');
-    res.json({scans:rows});
-  } catch { res.status(503).json({error:'Verification history unavailable.'}); }
-});
-app.get('/api/student/me', requireRole('student'), async (req,res) => {
-  try {
-    const [rows] = await db.execute('SELECT s.id,s.roll_number,s.full_name,s.department,s.year_of_study,s.annual_fee,s.amount_paid,s.fee_status,s.amount_due,b.bus_name,st.stop_name FROM students s LEFT JOIN buses b ON b.id=s.bus_id LEFT JOIN stops st ON st.id=s.stop_id WHERE s.id=?', [req.session.user.studentId]);
-    if (!rows[0]) return res.status(404).json({error:'Student record not found.'});
-    const [payments]=await db.execute('SELECT id,amount,status,reference,created_at FROM payments WHERE student_id=? ORDER BY created_at DESC',[req.session.user.studentId]);
-    res.json({student:rows[0],payments});
-  } catch { res.status(503).json({error:'Student details unavailable.'}); }
 });
 app.get('/api/student/me', requireRole('student'), async (req,res) => {
   try { const sid=req.session.user.studentId; const [rows]=await db.execute('SELECT s.id,s.roll_number,s.full_name,s.department,s.year_of_study,s.annual_fee,s.amount_paid,s.fee_status,s.amount_due,b.bus_name,st.stop_name FROM students s LEFT JOIN buses b ON b.id=s.bus_id LEFT JOIN stops st ON st.id=s.stop_id WHERE s.id=?',[sid]); if(!rows[0])return res.status(404).json({error:'Student record not found.'}); const [payments]=await db.execute('SELECT id,amount,status,reference,created_at FROM payments WHERE student_id=? ORDER BY created_at DESC',[sid]).catch(()=>[[]]); res.json({student:rows[0],payments}); } catch {res.status(503).json({error:'Student details unavailable.'});}
@@ -243,7 +245,6 @@ app.get('/api/admin/summary', requireRole('admin'), async (_req,res) => {
 });
 app.get('/api/admin/students', requireRole('admin'), async (req,res) => {
   const rawSearch = String(req.query.search || '').trim().slice(0,80);
-  if (/^\d+$/.test(rawSearch) && rawSearch.length > 6) return res.status(400).json({error:'Roll-number searches can contain at most six digits.'});
   const search = `%${rawSearch}%`;
   try { const [rows] = await db.execute('SELECT s.id,s.roll_number,s.full_name,s.department,s.year_of_study,s.annual_fee,s.amount_paid,s.fee_status,s.amount_due,b.bus_name,st.stop_name FROM students s LEFT JOIN buses b ON b.id=s.bus_id LEFT JOIN stops st ON st.id=s.stop_id WHERE s.roll_number LIKE ? OR s.full_name LIKE ? ORDER BY s.full_name LIMIT 100',[search,search]); res.json({students:rows}); }
   catch { res.status(503).json({error:'Student list unavailable.'}); }
@@ -425,12 +426,16 @@ function decodeBarcodeFromJpeg(buffer) {
       BarcodeFormat.QR_CODE,
       BarcodeFormat.CODE_128,
       BarcodeFormat.CODE_39,
+      BarcodeFormat.CODE_93,
+      BarcodeFormat.CODABAR,
       BarcodeFormat.EAN_13,
       BarcodeFormat.EAN_8,
       BarcodeFormat.UPC_A,
       BarcodeFormat.UPC_E,
       BarcodeFormat.ITF,
-      BarcodeFormat.DATA_MATRIX
+      BarcodeFormat.DATA_MATRIX,
+      BarcodeFormat.PDF_417,
+      BarcodeFormat.AZTEC
     ]);
     reader.setHints(hints);
     const result = reader.decode(bitmap);
@@ -451,8 +456,8 @@ async function verifyPassenger(idValue, busId = null) {
       const [[today]] = await c.query('SELECT CURRENT_DATE() boarding_date');
       if (!staff) {
         await c.execute("INSERT INTO scan_records (roll_number,scan_type,result,bus_id) VALUES (?,'unknown','Unknown/Unable to Verify',?)", [idValue, busId]);
-        payload = { ok: false, eligible: false, result: 'Unknown/Unable to Verify', message: 'Staff ID not found' };
-        statusCode = 404;
+        payload = { ok: true, eligible: false, notOnRecord: true, code: idValue, result: 'Unknown/Unable to Verify', message: 'Staff ID not found' };
+        statusCode = 200;
       } else {
         const [saved] = await c.execute("INSERT INTO scan_records (roll_number,staff_id,scan_type,result,bus_id) VALUES (?,?,'staff','Staff boarding recorded',?)", [idValue, staff.id, busId]);
         const [ins] = await c.execute('INSERT INTO staff_boarding_charges (staff_id,boarding_date,daily_rate,amount,scan_record_id) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)', [staff.id, today.boarding_date, staff.daily_transport_rate, staff.daily_transport_rate, saved.insertId]);
@@ -467,8 +472,8 @@ async function verifyPassenger(idValue, busId = null) {
       const student = rows[0] || null;
       if (!student) {
         await c.execute("INSERT INTO scan_records (roll_number,scan_type,result,bus_id) VALUES (?,'unknown','Unknown/Unable to Verify',?)", [idValue, busId]);
-        payload = { ok: false, eligible: false, result: 'Unknown/Unable to Verify', message: 'Student roll number not found' };
-        statusCode = 404;
+        payload = { ok: true, eligible: false, notOnRecord: true, code: idValue, result: 'Unknown/Unable to Verify', message: 'Barcode is not on record' };
+        statusCode = 200;
       } else if (student.fee_status === 'Paid') {
         await c.execute("INSERT INTO scan_records (roll_number,student_id,scan_type,result,bus_id) VALUES (?,?,'student','Eligible',?)", [idValue, student.id, busId]);
         payload = { ok: true, eligible: true, result: 'Eligible', student: { roll: student.roll_number, name: student.full_name, feeStatus: student.fee_status, amountDue: student.amount_due, bus: student.bus_name, stop: student.stop_name } };
@@ -476,7 +481,7 @@ async function verifyPassenger(idValue, busId = null) {
       } else {
         await c.execute("INSERT INTO scan_records (roll_number,student_id,scan_type,result,bus_id) VALUES (?,?,'student','Fee Pending',?)", [idValue, student.id, busId]);
         payload = { ok: false, eligible: false, result: 'Fee Pending', student: { roll: student.roll_number, name: student.full_name, feeStatus: student.fee_status, amountDue: student.amount_due, bus: student.bus_name, stop: student.stop_name } };
-        statusCode = 403;
+        statusCode = 200;
       }
     }
     await c.commit();
@@ -507,12 +512,8 @@ const handleImageScan = async (req, res) => {
     // No barcode or QR code visible in this image frame
     return res.status(204).end();
   }
-  const cleanId = decodedText.trim().toUpperCase();
+  const cleanId = decodedText.trim().toUpperCase().slice(0, 80);
   console.log(`[ESP32-CAM] Decoded barcode/QR: ${cleanId}`);
-  if (!/^\d{6}$/.test(cleanId) && !/^STF\d{3,17}$/.test(cleanId)) {
-    latestEsp32Info = { detected: true, code: cleanId, valid: false };
-    return res.status(400).json({ ok: false, error: 'Unsupported code format: ' + cleanId });
-  }
   try {
     const { statusCode, payload } = await verifyPassenger(cleanId);
     latestEsp32Info = { detected: true, code: cleanId, valid: true, ...payload };
@@ -555,9 +556,9 @@ app.post('/', (req, res, next) => {
 
 // Direct hardware scan endpoint for ESP32 with RFID, onboard barcode reader, or hardware push
 app.post('/api/esp32/verify', async (req, res) => {
-  const idValue = String(req.body?.id || req.body?.rollNumber || req.body?.code || '').trim().toUpperCase();
-  if (!/^\d{6}$/.test(idValue) && !/^STF\d{3,17}$/.test(idValue)) {
-    return res.status(400).json({ ok: false, error: 'Enter a six-digit student roll or staff ID (e.g. STF001).' });
+  const idValue = String(req.body?.id || req.body?.rollNumber || req.body?.code || '').trim().toUpperCase().slice(0, 80);
+  if (!idValue) {
+    return res.status(400).json({ ok: false, error: 'No barcode/ID provided' });
   }
   const busId = Number(req.body?.busId) || null;
   try {
