@@ -264,8 +264,15 @@ class InMemoryDB {
       return [recent, []];
     }
 
+    // 15b. Student query by exact ID
+    if (upper.includes('FROM STUDENTS') && (upper.includes('WHERE S.ID=') || upper.includes('WHERE ID='))) {
+      const sid = Number(params[0]);
+      const st = this.data.students.find(s => Number(s.id) === sid);
+      return [st ? [{ ...st, bus_name: 'Demo Bus 1', stop_name: 'Library Gate', route_name: 'North Campus' }] : [], []];
+    }
+
     // 16. Admin students list
-    if (upper.includes('FROM STUDENTS S LEFT JOIN BUSES B')) {
+    if (upper.includes('FROM STUDENTS S LEFT JOIN BUSES B') || upper.includes('ROLL_NUMBER LIKE ?')) {
       const search = String(params[0] || '').replace(/%/g, '').toLowerCase();
       const filtered = this.data.students.filter(st => 
         !search || 
