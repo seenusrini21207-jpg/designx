@@ -3,7 +3,7 @@ const loginView = byId('login-view');
 const workspaceView = byId('workspace-view');
 const messageBox = byId('global-message');
 const workspace = byId('workspace-content');
-const state = { user:null, tab:'overview', reader:null, scanControls:null, scanTimer:null, poll:null, students:[], scans:[], scanFilter:'all', studentFilter:'all', searchTimer:null, verifying:false, cameraMode:'esp32', esp32Timer:null, esp32Active:false, autoScan:true, lastScannedCode:null, lastScanTimestamp:0 };
+const state = { user:null, tab:'overview', reader:null, scanControls:null, scanTimer:null, poll:null, students:[], scans:[], scanFilter:'all', studentFilter:'all', searchTimer:null, verifying:false, scannerPaused:false, cameraMode:'esp32', esp32Timer:null, esp32Active:false, autoScan:true, lastScannedCode:null, lastScanTimestamp:0 };
 
 async function api(url, options = {}) {
   const response = await fetch(url, { credentials:'same-origin', ...options, headers:{ ...(options.body ? {'Content-Type':'application/json'} : {}), ...(options.headers || {}) } });
@@ -197,6 +197,7 @@ function renderVerifier({admin=false, publicGuest=false}={}) {
     <div class="button-row">
       <button id="start-camera" class="button secondary" type="button">${state.cameraMode==='esp32'?'Connect ESP32-CAM':'Start camera'}</button>
       <button id="stop-camera" class="button ghost" type="button" disabled>Stop</button>
+      <button id="manual-refresh-btn" class="button ghost refresh-btn" type="button" title="Reset scanner and clear input">🔄 Refresh</button>
       <button id="auto-scan-toggle" class="button ${state.autoScan?'secondary':'ghost'}" type="button" title="Hands-free continuous scanning">⚡ Auto-Scan: ${state.autoScan?'ON':'OFF'}</button>
       <select id="camera-res-select" class="button ghost" title="Camera Resolution" style="padding:0 8px;font-size:11px;font-weight:700;">
         <option value="1080" selected>🌟 Full HD (1080p / 1600×1200)</option>
@@ -215,6 +216,7 @@ function renderVerifier({admin=false, publicGuest=false}={}) {
   byId('verify-form').addEventListener('submit',submitVerification);
   byId('start-camera').addEventListener('click',startScanner);
   byId('stop-camera').addEventListener('click',()=>{stopScanner();byId('scanner-message').textContent='Scanner stopped. Enter a roll number or start scanning again.';});
+  byId('manual-refresh-btn')?.addEventListener('click', () => refreshScanner());
   byId('use-decoded').addEventListener('click',()=>{const value=byId('use-decoded').dataset.value;byId('roll-input').value=value;byId('use-decoded').classList.add('hidden');byId('scanner-message').textContent='Decoded value copied to the roll-number field. Confirm it, then check.';byId('roll-input').focus();});
 
   byId('auto-scan-toggle')?.addEventListener('click', () => {
@@ -314,17 +316,27 @@ function renderVerifier({admin=false, publicGuest=false}={}) {
 
 async function submitVerification(event) {
   event.preventDefault();
-  if(state.verifying)return;
-  const input=byId('roll-input'); const value=input.value.trim(); const button=event.currentTarget.querySelector('button');
-  if (!value) { showResult('Unable to Verify','Enter or scan a barcode/ID to verify.','unknown'); return; }
-  state.verifying=true; button.disabled=true; button.textContent='Checking…';
+  if (state.verifying) return;
+  const input = byId('roll-input');
+  const value = input?.value.trim() || '';
+  const button = event.currentTarget.querySelector('button');
+  if (!value) {
+    showResult('Unable to Verify', 'Enter or scan a barcode/ID to verify.', 'unknown');
+    return;
+  }
+  state.verifying = true;
+  if (button) { button.disabled = true; button.textContent = 'Checking…'; }
   try {
-    const result=await api('/api/verify',{method:'POST',body:JSON.stringify({id:value})});
+    const result = await api('/api/verify', { method: 'POST', body: JSON.stringify({ id: value }) });
     renderVerificationResult(result);
-    if (state.user.role==='bus_staff') refreshScans();
+    if (state.user?.role === 'bus_staff') refreshScans();
   } catch (error) {
-    showResult('Unable to Verify — Manual Review Required',`${error.message} Check the server/database or ask an admin to review.`, 'unknown');
-  } finally { state.verifying=false; button.disabled=false; button.textContent='Verify / board'; }
+    showResult('Unable to Verify — Manual Review Required', `${error.message} Check the server/database or ask an admin to review.`, 'unknown');
+  } finally {
+    state.verifying = false;
+    if (button) { button.disabled = false; button.textContent = 'Verify / board'; }
+    scheduleScannerRefresh(2000);
+  }
 }
 
 function renderVerificationResult(data) {
@@ -380,39 +392,93 @@ function renderVerificationResult(data) {
   const time = data.createdAt ? `Saved ${dateTime(data.createdAt)}` : 'Attempt saved';
   showResult(title, `${detail} ${time}`, kind);
 }
+
+let refreshTimer = null;
+
+function scheduleScannerRefresh(delayMs = 2000) {
+  if (refreshTimer) clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(() => {
+    refreshScanner();
+  }, delayMs);
+}
+
+function refreshScanner() {
+  if (refreshTimer) {
+    clearTimeout(refreshTimer);
+    refreshTimer = null;
+  }
+
+  // 1. Reset scan lockout state so next QR code can scan immediately
+  state.lastScannedCode = null;
+  state.lastScanTimestamp = 0;
+  state.verifying = false;
+  state.scannerPaused = false;
+
+  // 2. Clear manual input
+  const input = byId('roll-input');
+  if (input) input.value = '';
+
+  // 3. Reset scan-badge and status text
+  const badge = byId('scan-badge');
+  if (badge) {
+    badge.textContent = state.autoScan ? '⚡ Auto-Scan: Ready for next QR code' : 'Align QR code inside frame';
+    badge.className = 'scan-badge';
+  }
+  const status = byId('scanner-message');
+  if (status) {
+    status.textContent = state.cameraMode === 'esp32'
+      ? 'ESP32-CAM stream live. Align QR code inside frame.'
+      : (state.scanControls ? 'Camera ready. Align QR code inside frame.' : 'Scanner ready. Align QR code or enter roll/staff ID.');
+  }
+
+  // 4. Visual refresh pulse on the scanner reticle (.scan-target)
+  const target = document.querySelector('.scan-target');
+  if (target) {
+    target.classList.remove('refreshed-pulse');
+    void target.offsetWidth; // trigger reflow
+    target.classList.add('refreshed-pulse');
+    setTimeout(() => target.classList.remove('refreshed-pulse'), 800);
+  }
+
+  // 5. Smoothly fade out previous verification result box
+  const box = byId('verify-result');
+  if (box && box.firstElementChild) {
+    box.style.transition = 'opacity 0.35s ease';
+    box.style.opacity = '0';
+    setTimeout(() => {
+      if (box) {
+        box.innerHTML = '';
+        box.style.opacity = '1';
+      }
+    }, 350);
+  }
+}
+
 function showCameraBanner(title, detail, kind) {
   const badge = byId('scan-badge');
   if (!badge) return;
   const icon = kind === 'success' ? '✅' : kind === 'pending' ? '⚠️' : 'ℹ️';
   badge.textContent = `${icon} ${title}`;
   badge.className = `scan-badge banner-${kind}`;
-  setTimeout(() => {
-    if (badge) {
-      badge.textContent = state.autoScan ? '⚡ Auto-Scan: Ready for next QR code' : 'Align QR code inside frame';
-      badge.className = 'scan-badge';
-    }
-  }, 2200);
 }
 
-function showResult(title,detail,kind) {
-  const box=byId('verify-result');
-  box.innerHTML=`<div class="result ${kind}"><strong>${escapeHtml(title)}</strong><span>${escapeHtml(detail)}</span>${state.autoScan ? '<span class="auto-scan-badge">🟢 Continuous auto-scan active · Ready for next QR code</span>' : '<button type="button" class="text-button" id="scan-next">Scan next QR code</button>'}</div>`;
+function showResult(title, detail, kind) {
+  const box = byId('verify-result');
+  box.style.opacity = '1';
+  box.innerHTML = `<div class="result ${kind}">
+    <strong>${escapeHtml(title)}</strong>
+    <span>${escapeHtml(detail)}</span>
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px;gap:8px;flex-wrap:wrap;">
+      <span class="auto-scan-badge">🟢 Auto-refreshing in 2s · Ready for next passenger</span>
+      <button type="button" class="text-button" id="scan-refresh-now" style="font-weight:700;">🔄 Refresh Scanner Now</button>
+    </div>
+  </div>`;
 
   showCameraBanner(title, detail, kind);
 
-  if (!state.autoScan) {
-    byId('scan-next')?.addEventListener('click',()=>{
-      byId('roll-input').value='';
-      box.innerHTML='';
-      byId('roll-input').focus();
-    });
-  } else {
-    setTimeout(() => {
-      if (state.autoScan && !state.verifying) {
-        byId('roll-input').value = '';
-      }
-    }, 2200);
-  }
+  byId('scan-refresh-now')?.addEventListener('click', () => {
+    refreshScanner();
+  });
 }
 
 function handleScannedResult(res) {
@@ -424,19 +490,18 @@ function handleScannedResult(res) {
   const status = byId('scanner-message');
   if (validId) {
     const now = Date.now();
-    if (state.lastScannedCode === validId && (now - state.lastScanTimestamp < 3000)) {
+    if (state.verifying || state.scannerPaused || (state.lastScannedCode === validId && (now - state.lastScanTimestamp < 4000))) {
       return false;
     }
     state.lastScannedCode = validId;
     state.lastScanTimestamp = now;
+    state.scannerPaused = true;
 
     playScanBeep();
     if (status) status.textContent = `QR code detected: ${validId}! Verifying with database…`;
     const input = byId('roll-input');
     if (input) input.value = validId;
-    if (!state.autoScan) {
-      stopScanner();
-    }
+
     byId('verify-form')?.requestSubmit();
     return true;
   } else {
@@ -617,15 +682,15 @@ async function startScanner() {
     state.videoScanActive = true;
     const scanVideoLoop = () => {
       if (!state.videoScanActive || !state.scanControls) return;
-      if (video && video.videoWidth > 40 && !state.verifying) {
+      if (video && video.videoWidth > 40 && !state.verifying && !state.scannerPaused) {
         vCanvas.width = video.videoWidth;
         vCanvas.height = video.videoHeight;
         const vCtx = vCanvas.getContext('2d', { willReadFrequently: true });
         if (vCtx) {
           vCtx.drawImage(video, 0, 0, vCanvas.width, vCanvas.height);
           const r = decodeFrameFromCanvas(vCanvas);
-          if (r && handleScannedResult(r)) {
-            return;
+          if (r) {
+            handleScannedResult(r);
           }
         }
       }
@@ -633,11 +698,13 @@ async function startScanner() {
         if (state.videoScanActive && state.scanControls) {
           requestAnimationFrame(scanVideoLoop);
         }
-      }, 120);
+      }, 100);
     };
     requestAnimationFrame(scanVideoLoop);
 
-    byId('camera-placeholder').classList.add('hidden'); byId('stop-camera').disabled=false; status.textContent='Camera is active. Align QR code within frame; student (6-digit) and staff (8-digit) QR codes are detected instantly.';
+    byId('camera-placeholder').classList.add('hidden');
+    byId('scan-overlay')?.classList.remove('hidden');
+    byId('stop-camera').disabled=false; status.textContent='Camera is active. Align QR code within frame; student (6-digit) and staff (8-digit) QR codes are detected instantly.';
     state.scanTimer=setTimeout(()=>{if(state.scanControls)status.textContent='No QR code detected yet. Ensure good lighting or hold closer, or enter the ID manually.';},15000);
   } catch (error) {
     stopScanner();
@@ -881,19 +948,12 @@ function startEsp32Scanner() {
       frameCount++;
 
       // Decode every 2 frames (~12 checks per second)
-      if (frameCount % 2 === 0 && !state.verifying && !decoding) {
+      if (frameCount % 2 === 0 && !state.verifying && !state.scannerPaused && !decoding) {
         decoding = true;
         try {
           const res = await doDecode();
           if (res) {
-            if (handleScannedResult(res)) {
-              if (state.autoScan) {
-                setTimeout(() => { decoding = false; }, 1800);
-                return;
-              }
-              decoding = false;
-              return;
-            }
+            handleScannedResult(res);
           }
         } catch (_) {}
         decoding = false;
