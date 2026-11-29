@@ -51,7 +51,10 @@ class InMemoryDB {
     if (!this.data.staff_boarding_charges) this.data.staff_boarding_charges = [];
     if (!this.data.staff_payments) this.data.staff_payments = [];
     if (!this.data.scan_records) this.data.scan_records = [];
+    if (!this.data.payments) this.data.payments = [];
     this.scanIdSeq = (this.data.scan_records.length || 0) + 1;
+    this.paymentIdSeq = (this.data.payments.length || 0) + 1;
+    this.staffPaymentIdSeq = (this.data.staff_payments.length || 0) + 1;
     this.reqIdSeq = 1;
   }
 
@@ -293,21 +296,103 @@ class InMemoryDB {
       return [filtered, []];
     }
 
-    // 18. Student / Staff / Passenger Me queries
-    if (upper.includes('FROM STUDENTS S') && upper.includes('WHERE S.ID=')) {
+    // 18. Student queries by ID (with or without alias S, with or without FOR UPDATE)
+    if (upper.includes('FROM STUDENTS') && (upper.includes('WHERE S.ID=') || upper.includes('WHERE ID='))) {
       const sid = Number(params[0]);
-      const st = this.data.students.find(s => s.id === sid) || this.data.students[0];
+      const st = this.data.students.find(s => Number(s.id) === sid) || this.data.students[0];
       return [st ? [{ ...st, bus_name: 'Demo Bus 1', stop_name: 'Library Gate', route_name: 'North Campus' }] : [], []];
     }
+
+    // 18b. UPDATE students SET amount_paid=?,amount_due=?,fee_status=? WHERE id=?
+    if (upper.startsWith('UPDATE STUDENTS SET AMOUNT_PAID=')) {
+      const paid = Number(params[0]);
+      const due = Number(params[1]);
+      const status = String(params[2]);
+      const sid = Number(params[3]);
+      const st = this.data.students.find(s => Number(s.id) === sid);
+      if (st) {
+        st.amount_paid = paid;
+        st.amount_due = due;
+        st.fee_status = status;
+      }
+      return [{ affectedRows: 1 }, []];
+    }
+
     if (upper.includes('FROM STAFF ST') && upper.includes('WHERE ST.ID=')) {
       const sid = Number(params[0]);
       const st = this.data.staff.find(s => s.id === sid) || this.data.staff[0];
       return [st ? [{ ...st, bus_name: 'Demo Bus 1', stop_name: 'Library Gate', route_name: 'North Campus' }] : [], []];
     }
 
-    // 19. Payments
+    // 19. Payments handlers
+    if (upper.startsWith('INSERT INTO PAYMENTS')) {
+      const pid = this.paymentIdSeq++;
+      const newPay = {
+        id: pid,
+        student_id: Number(params[0]),
+        amount: Number(params[1]),
+        status: params[2] || 'Simulated',
+        reference: params[3],
+        request_key: params[4],
+        method: params[5] || 'SIMULATED',
+        created_at: new Date().toISOString()
+      };
+      this.data.payments.unshift(newPay);
+      return [{ insertId: pid, affectedRows: 1 }, []];
+    }
+
+    if (upper.includes('FROM PAYMENTS') && upper.includes('REQUEST_KEY=?')) {
+      const sid = Number(params[0]);
+      const key = String(params[1]);
+      const p = this.data.payments.find(pay => Number(pay.student_id) === sid && pay.request_key === key);
+      return [p ? [p] : [], []];
+    }
+
+    if (upper.includes('FROM PAYMENTS') && upper.includes('STUDENT_ID=?')) {
+      const sid = Number(params[0]);
+      const list = this.data.payments.filter(pay => Number(pay.student_id) === sid);
+      return [list, []];
+    }
+
     if (upper.includes('FROM PAYMENTS')) {
       return [this.data.payments, []];
+    }
+
+    // 19b. Staff payments handlers
+    if (upper.startsWith('INSERT INTO STAFF_PAYMENTS')) {
+      const pid = this.staffPaymentIdSeq++;
+      const newPay = {
+        id: pid,
+        staff_id: Number(params[0]),
+        amount: Number(params[1]),
+        status: params[2] || 'Simulated',
+        reference: params[3],
+        request_key: params[4],
+        method: params[5] || 'SIMULATED',
+        created_at: new Date().toISOString()
+      };
+      this.data.staff_payments.unshift(newPay);
+      return [{ insertId: pid, affectedRows: 1 }, []];
+    }
+
+    if (upper.includes('FROM STAFF_PAYMENTS') && upper.includes('REQUEST_KEY=?')) {
+      const sid = Number(params[0]);
+      const key = String(params[1]);
+      const p = this.data.staff_payments.find(pay => Number(pay.staff_id) === sid && pay.request_key === key);
+      return [p ? [p] : [], []];
+    }
+
+    if (upper.includes('SUM(AMOUNT) FROM STAFF_BOARDING_CHARGES') && upper.includes('SUM(AMOUNT) FROM STAFF_PAYMENTS')) {
+      const sid = Number(params[0]);
+      const charges = this.data.staff_boarding_charges.filter(c => Number(c.staff_id) === sid).reduce((sum, c) => sum + Number(c.amount || 0), 0);
+      const payments = this.data.staff_payments.filter(p => Number(p.staff_id) === sid && p.status === 'Simulated').reduce((sum, p) => sum + Number(p.amount || 0), 0);
+      return [[{ charges, payments }], []];
+    }
+
+    if (upper.includes('FROM STAFF_PAYMENTS')) {
+      const sid = Number(params[0]);
+      const list = this.data.staff_payments.filter(p => Number(p.staff_id) === sid);
+      return [list, []];
     }
 
     // 20. Registration requests
