@@ -401,7 +401,7 @@ async function submitVerification(event) {
 function renderVerificationResult(data) {
   // Trigger physical ESP32 hardware LED/Buzzer feedback if ESP32 URL is configured
   const espUrl = localStorage.getItem('esp32_cam_url');
-  const isApproved = (data.result === 'Eligible' || (data.staff && !data.duplicate));
+  const isApproved = (data.result === 'Eligible' || !!data.staff);
   if (espUrl && !['live', 'auto'].includes(espUrl.toLowerCase())) {
     fetch(`/api/esp32/feedback?url=${encodeURIComponent(espUrl)}&status=${isApproved ? 'approved' : 'rejected'}`).catch(() => {});
   }
@@ -412,10 +412,13 @@ function renderVerificationResult(data) {
 
   if (data.staff) {
     const c = data.charge || {};
-    const title = data.duplicate ? 'ALREADY BOARDED TODAY (STAFF)' : 'STAFF BOARDING VERIFIED';
+    const title = 'STAFF BOARDING VERIFIED';
     const staffIdDisplay = data.staff.barcode ? `${data.staff.barcode} (${data.staff.code || data.staff.staff_code})` : (data.staff.code || data.staff.staff_code);
-    const detail = `Passenger: ${data.staff.full_name || data.staff.name} · Staff ID: ${staffIdDisplay} · Dept: ${data.staff.department || 'Staff'} · Rate: ₹${Number(data.staff.daily_transport_rate || data.staff.rate || 0).toFixed(2)} · ${data.duplicate ? 'Today’s fare' : 'Fare charged'}: ₹${Number(c.amount || 0).toFixed(2)} · ${String(c.boarding_date || data.createdAt || '').slice(0, 10)}`;
-    showResult(title, detail, data.duplicate ? 'pending' : 'success');
+    const chargedAmt = Number(c.amount || data.staff.daily_transport_rate || 30).toFixed(2);
+    const detail = `Passenger: ${data.staff.full_name || data.staff.name} · Staff ID: ${staffIdDisplay} · Dept: ${data.staff.department || 'Staff'} · Fare charged: ₹${chargedAmt} · Recorded in staff history`;
+    showResult(title, detail, 'success');
+    if (byId('scan-history')) refreshScans();
+    if (byId('admin-scans')) refreshAdmin();
     return;
   }
 
@@ -1152,7 +1155,12 @@ function drawAdminScans() {
   if(!rows.length){target.innerHTML='<div class="empty">No matching verification attempts.</div>';return;}
   target.innerHTML=`<table><thead><tr><th>Time</th><th>QR / ID</th><th>Passenger</th><th>Type</th><th>Result</th></tr></thead><tbody>${rows.map(scan=>`<tr><td>${escapeHtml(dateTime(scan.created_at))}</td><td><b>${escapeHtml(scan.roll_number||'—')}</b></td><td>${escapeHtml(scan.staff_name||scan.student_name||'Not on record')}</td><td>${escapeHtml(scan.scan_type==='staff'?'Staff QR (8-digit)':scan.scan_type==='student'?'Student QR (6-digit)':scan.scan_type||'unknown')}</td><td>${resultBadge(scan.result)}</td></tr>`).join('')}</tbody></table>`;
 }
-function resultBadge(result) { const kind=result==='Eligible'||result==='Paid'?'success':result==='Fee Pending'||result==='Pending'?'pending':'unknown';return `<span class="badge ${kind}">${escapeHtml(result)}</span>`; }
+function resultBadge(result) {
+  const isSuccess = result === 'Eligible' || result === 'Paid' || String(result).toLowerCase().includes('staff') || String(result).toLowerCase().includes('recorded') || String(result).toLowerCase().includes('verified');
+  const isPending = result === 'Fee Pending' || result === 'Pending';
+  const kind = isSuccess ? 'success' : isPending ? 'pending' : 'unknown';
+  return `<span class="badge ${kind}">${escapeHtml(result)}</span>`;
+}
 
 async function renderStudent() {
   workspace.innerHTML='<div class="student-loading card">Loading your transport record…</div>';
@@ -1164,14 +1172,87 @@ async function renderStudent() {
 }
 
 async function renderAdminStaff() {
-  workspace.innerHTML='<section class="card"><h2>Staff daily charges and balances</h2><p class="muted">Rate changes apply to future boardings; saved charges are preserved.</p><div id="admin-staff-table">Loading staff records…</div></section>';
-  try { const d=await api('/api/admin/staff'); const t=byId('admin-staff-table'); t.innerHTML=`<div class="table-wrap"><table><thead><tr><th>Staff</th><th>Department</th><th>Rate</th><th>Days</th><th>Charges</th><th>Paid</th><th>Balance</th><th>Set rate</th></tr></thead><tbody>${d.staff.map(s=>`<tr><td>${escapeHtml(s.barcode ? `${s.barcode} (${s.staff_code})` : s.staff_code)} · ${escapeHtml(s.full_name)}</td><td>${escapeHtml(s.department)}</td><td>₹${Number(s.daily_transport_rate).toFixed(2)}</td><td>${s.chargeable_days}</td><td>₹${Number(s.total_charges).toFixed(2)}</td><td>₹${Number(s.total_payments).toFixed(2)}</td><td>₹${Number(s.balance).toFixed(2)}</td><td><form class="rate-form" data-id="${s.id}"><input type="number" min="0" step="0.01" value="${s.daily_transport_rate}" required><button class="button secondary">Save</button></form></td></tr>`).join('')}</tbody></table></div>`;t.querySelectorAll('.rate-form').forEach(f=>f.addEventListener('submit',async e=>{e.preventDefault();try{await api(`/api/admin/staff/${f.dataset.id}/rate`,{method:'PATCH',body:JSON.stringify({dailyRate:Number(f.querySelector('input').value)})});renderAdminStaff();}catch(err){showMessage(err.message,'error');}}));}catch(e){workspace.innerHTML=`<section class="card inline-error">${escapeHtml(e.message)}</section>`;}
+  workspace.innerHTML='<section class="card data-card"><div class="section-head"><div><div class="eyebrow">ADMIN</div><h2>Staff daily charges and balances</h2></div></div><p class="muted">Rate changes apply to future boardings; saved charges are preserved. ₹30.00 is charged per verified scan.</p><div id="admin-staff-table">Loading staff records…</div><div id="staff-history-drawer"></div></section>';
+  try {
+    const d=await api('/api/admin/staff');
+    const t=byId('admin-staff-table');
+    t.innerHTML=`<div class="table-wrap"><table><thead><tr><th>Staff</th><th>Department</th><th>Rate / Scan</th><th>Total Scans</th><th>Charges</th><th>Paid</th><th>Balance</th><th>Set rate</th><th>History</th></tr></thead><tbody>${d.staff.map(s=>`<tr><td>${escapeHtml(s.barcode ? `${s.barcode} (${s.staff_code})` : s.staff_code)} · ${escapeHtml(s.full_name)}</td><td>${escapeHtml(s.department)}</td><td>₹${Number(s.daily_transport_rate || 30).toFixed(2)}</td><td>${s.chargeable_days || 0}</td><td>₹${Number(s.total_charges || 0).toFixed(2)}</td><td>₹${Number(s.total_payments || 0).toFixed(2)}</td><td>₹${Number(s.balance || 0).toFixed(2)}</td><td><form class="rate-form" data-id="${s.id}"><input type="number" min="0" step="0.01" value="${s.daily_transport_rate || 30}" required><button class="button secondary">Save</button></form></td><td><button class="button ghost staff-history-btn" data-id="${s.id}" data-name="${escapeHtml(s.full_name)}">View history</button></td></tr>`).join('')}</tbody></table></div>`;
+    t.querySelectorAll('.rate-form').forEach(f=>f.addEventListener('submit',async e=>{
+      e.preventDefault();
+      try{
+        await api(`/api/admin/staff/${f.dataset.id}/rate`,{method:'PATCH',body:JSON.stringify({dailyRate:Number(f.querySelector('input').value)})});
+        renderAdminStaff();
+      }catch(err){showMessage(err.message,'error');}
+    }));
+    t.querySelectorAll('.staff-history-btn').forEach(b => b.addEventListener('click', async () => {
+      const drawer = byId('staff-history-drawer');
+      drawer.innerHTML = `<section class="card data-card"><p>Loading history for ${escapeHtml(b.dataset.name)}…</p></section>`;
+      try {
+        const hist = await api(`/api/admin/staff/${b.dataset.id}/history`);
+        drawer.innerHTML = `<section class="card data-card" style="margin-top:1.5rem;border-color:var(--brand-primary);"><div class="section-head"><div><div class="eyebrow">AUDIT LOG</div><h2>History: ${escapeHtml(b.dataset.name)}</h2></div><button class="button ghost small" id="close-drawer-btn">Close</button></div>
+          ${staffScansTable('Boarding scan history', (hist.scans||[]).map(x=>({date:x.created_at,roll:x.roll_number,result:x.result,amount:30})))}
+          ${historyTable('Boarding charges', (hist.charges||[]).map(x=>({date:x.created_at||x.boarding_date,amount:x.amount,reference:`₹${Number(x.daily_rate||30).toFixed(2)} / scan`})))}
+          ${historyTable('Payment history', (hist.payments||[]).map(x=>({date:x.created_at,amount:x.amount,reference:x.reference})))}
+        </section>`;
+        byId('close-drawer-btn')?.addEventListener('click', () => { drawer.innerHTML = ''; });
+        drawer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      } catch (err) {
+        drawer.innerHTML = `<section class="card inline-error">${escapeHtml(err.message)}</section>`;
+      }
+    }));
+  } catch(e) { workspace.innerHTML=`<section class="card inline-error">${escapeHtml(e.message)}</section>`; }
 }
+
 async function renderStaffPortalData() {
   workspace.innerHTML='<section class="card">Loading your staff account…</section>';
-  try {const d=await api('/api/staff-passenger/me'),s=d.staff,t=d.totals,balance=Math.max(0,Number(t.charges)-Number(t.payments));workspace.innerHTML=`<section class="student-hero card"><div class="eyebrow">STAFF PASSENGER · SIMULATED FEES</div><h2>${escapeHtml(s.full_name)}</h2><p>${escapeHtml(s.staff_code)} · ${escapeHtml(s.department)}</p><div class="student-details"><div><span>Assigned bus</span><b>${escapeHtml(s.bus_name||'Not assigned')}</b></div><div><span>Route</span><b>${escapeHtml(s.route_name||'Not assigned')}</b></div><div><span>Boarding stop</span><b>${escapeHtml(s.stop_name||'Not assigned')}</b></div><div><span>Daily rate</span><b>₹${Number(s.daily_transport_rate).toFixed(2)}</b></div><div><span>All charges</span><b>₹${Number(t.charges).toFixed(2)}</b></div><div><span>Payments</span><b>₹${Number(t.payments).toFixed(2)}</b></div><div><span>Balance carried forward</span><b>₹${balance.toFixed(2)}</b></div></div><form id="staff-payment" class="payment-form"><label>Simulated payment (up to ₹${balance.toFixed(2)})<input name="amount" type="number" min="0.01" max="${balance}" step="0.01" required ${balance<=0?'disabled':''}></label><button class="button primary" ${balance<=0?'disabled':''}>Make simulated payment</button><small>No real money is transferred.</small></form></section><section class="card data-card"><h2>Monthly summary</h2>${historyTable('Monthly charges',d.monthly.map(x=>({date:x.month,amount:x.charges,reference:`${x.chargeable_days} chargeable days` })))}</section>${historyTable('Charge history',d.charges.map(x=>({date:x.boarding_date,amount:x.amount,reference:`Daily rate ₹${Number(x.daily_rate).toFixed(2)}`})))}${historyTable('Payment history',d.payments.map(x=>({date:x.created_at,amount:x.amount,reference:x.reference})))}`;
-    byId('staff-payment').addEventListener('submit',async e=>{e.preventDefault();const f=e.currentTarget,b=f.querySelector('button');b.disabled=true;try{const p=await api('/api/staff-passenger/payment',{method:'POST',body:JSON.stringify({amount:Number(f.amount.value),requestKey:crypto.randomUUID()})});showMessage(`Simulated payment recorded: ${p.payment.reference}. No real money was transferred.`,'success');renderStaffPortal();}catch(err){showMessage(err.message,'error');b.disabled=false;}});
-  }catch(e){workspace.innerHTML=`<section class="card inline-error">${escapeHtml(e.message)}</section>`;}
+  try {
+    const d=await api('/api/staff-passenger/me'),s=d.staff,t=d.totals,balance=Math.max(0,Number(t.charges)-Number(t.payments));
+    workspace.innerHTML=`<section class="student-hero card">
+      <div class="eyebrow">STAFF PASSENGER · TRANSIT ACCOUNT</div>
+      <h2>${escapeHtml(s.full_name)}</h2>
+      <p class="muted">${escapeHtml(s.barcode ? `${s.barcode} · ${s.staff_code}` : s.staff_code)} · ${escapeHtml(s.department)}</p>
+      <div class="student-details">
+        <div><span>Assigned bus</span><b>${escapeHtml(s.bus_name||'All Campus Buses')}</b></div>
+        <div><span>Route</span><b>${escapeHtml(s.route_name||'Campus Routes')}</b></div>
+        <div><span>Boarding stop</span><b>${escapeHtml(s.stop_name||'Main Campus')}</b></div>
+        <div><span>Fare per scan</span><b>₹${Number(s.daily_transport_rate || 30).toFixed(2)}</b></div>
+        <div><span>All boarding charges</span><b>₹${Number(t.charges).toFixed(2)}</b></div>
+        <div><span>Total payments</span><b>₹${Number(t.payments).toFixed(2)}</b></div>
+        <div><span>Balance outstanding</span><b>₹${balance.toFixed(2)}</b></div>
+      </div>
+      <form id="staff-payment" class="payment-form">
+        <label>Make simulated payment (up to ₹${balance.toFixed(2)})
+          <input name="amount" type="number" min="0.01" max="${balance}" step="0.01" value="${balance > 0 ? balance.toFixed(2) : ''}" required ${balance<=0?'disabled':''}>
+        </label>
+        <button class="button primary" ${balance<=0?'disabled':''}>Make simulated payment</button>
+        <small>Simulated campus transit clearing. No real money is transferred.</small>
+      </form>
+    </section>
+    ${staffScansTable('Boarding scan history', (d.scans || []).map(x => ({ date: x.created_at, roll: x.roll_number, result: x.result, amount: 30 })))}
+    ${historyTable('Boarding charge history', (d.charges || []).map(x => ({ date: x.created_at || x.boarding_date, amount: x.amount, reference: `Boarding charge (₹${Number(x.daily_rate || 30).toFixed(2)} / scan)` })))}
+    ${historyTable('Payment history', (d.payments || []).map(x => ({ date: x.created_at, amount: x.amount, reference: x.reference })))}
+    <section class="card data-card">
+      <div class="section-head"><div><div class="eyebrow">MONTHLY SUMMARY</div><h2>Monthly usage</h2></div></div>
+      ${historyTable('Monthly charges', (d.monthly || []).map(x => ({ date: x.month, amount: x.charges, reference: `${x.chargeable_days} boarding scans` })))}
+    </section>`;
+    byId('staff-payment').addEventListener('submit',async e=>{
+      e.preventDefault();
+      const f=e.currentTarget,b=f.querySelector('button');
+      b.disabled=true;
+      try{
+        const p=await api('/api/staff-passenger/payment',{method:'POST',body:JSON.stringify({amount:Number(f.amount.value),requestKey:crypto.randomUUID()})});
+        showMessage(`Simulated payment recorded: ${p.payment.reference}. No real money was transferred.`,'success');
+        renderStaffPortal();
+      }catch(err){showMessage(err.message,'error');b.disabled=false;}
+    });
+  } catch(e) { workspace.innerHTML=`<section class="card inline-error">${escapeHtml(e.message)}</section>`; }
+}
+
+function staffScansTable(title, rows) {
+  return `<section class="card data-card">
+    <div class="section-head"><div><div class="eyebrow">ACTIVITY</div><h2>${title}</h2></div></div>
+    ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>Date & Time</th><th>Pass / QR Code</th><th>Verification Status</th><th>Scan Fee</th></tr></thead><tbody>${rows.map(x => `<tr><td>${escapeHtml(dateTime(x.date))}</td><td><b>${escapeHtml(x.roll || '—')}</b></td><td>${resultBadge(x.result)}</td><td>₹${Number(x.amount || 30).toFixed(2)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No boarding scans recorded yet.</div>'}
+  </section>`;
 }
 function renderStaffPortal() { return renderStaffPortalData(); }
 function historyTable(title,rows){return `<section class="card data-card"><h2>${title}</h2>${rows.length?`<div class="table-wrap"><table><thead><tr><th>Date</th><th>Amount</th><th>Reference / detail</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${escapeHtml(dateTime(x.date))}</td><td>₹${Number(x.amount).toFixed(2)}</td><td>${escapeHtml(x.reference||'—')}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">No saved records.</div>'}</section>`;}

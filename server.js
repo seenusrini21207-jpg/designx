@@ -275,13 +275,19 @@ app.post('/api/verify', async (req,res) => {
         const [[scan]]=await c.execute('SELECT created_at FROM scan_records WHERE id=?',[saved.insertId]);
         payload={result:'Unknown/Unable to Verify',notOnRecord:true,isStaff:true,code:idValue,staff:null,createdAt:scan?scan.created_at:today.boarding_date};
       } else {
-        const [saved]=await c.execute("INSERT INTO scan_records (roll_number,staff_id,scan_type,result,scanned_by) VALUES (?,?,'staff','Error',?)",[idValue,staff.id,scannedById]);
-        const [ins]=await c.execute('INSERT INTO staff_boarding_charges (staff_id,boarding_date,daily_rate,amount,scan_record_id) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)',[staff.id,today.boarding_date,staff.daily_transport_rate,staff.daily_transport_rate,saved.insertId]);
-        const duplicate=ins.affectedRows===0;
-        const [[charge]]=await c.execute('SELECT id,boarding_date,daily_rate,amount,created_at FROM staff_boarding_charges WHERE staff_id=? AND boarding_date=?',[staff.id,today.boarding_date]);
-        const result=duplicate?'Already charged today':'Staff boarding recorded';
-        await c.execute('UPDATE scan_records SET result=?,charge_id=? WHERE id=?',[result,charge.id,saved.insertId]);
-        payload={result,staff:{code:staff.staff_code,barcode:staff.barcode,full_name:staff.full_name,department:staff.department,daily_transport_rate:staff.daily_transport_rate},charge,duplicate,createdAt:today.boarding_date};
+        const rate = Number(staff.daily_transport_rate) > 0 ? Number(staff.daily_transport_rate) : 30;
+        const [saved]=await c.execute("INSERT INTO scan_records (roll_number,staff_id,scan_type,result,scanned_by) VALUES (?,?,'staff','Staff boarding recorded',?)",[idValue,staff.id,scannedById]);
+        const [ins]=await c.execute('INSERT INTO staff_boarding_charges (staff_id,boarding_date,daily_rate,amount,scan_record_id) VALUES (?,?,?,?,?)',[staff.id,today.boarding_date,rate,rate,saved.insertId]).catch(async (err) => {
+          if (err && err.code === 'ER_DUP_ENTRY') {
+            await c.execute('UPDATE staff_boarding_charges SET amount=amount+?, scan_record_id=? WHERE staff_id=? AND boarding_date=?', [rate, saved.insertId, staff.id, today.boarding_date]);
+            const [[cRow]] = await c.execute('SELECT id,boarding_date,daily_rate,amount,created_at FROM staff_boarding_charges WHERE staff_id=? AND boarding_date=?', [staff.id, today.boarding_date]);
+            return [{ insertId: cRow ? cRow.id : saved.insertId, affectedRows: 1 }, []];
+          }
+          throw err;
+        });
+        const result='Staff boarding recorded';
+        await c.execute('UPDATE scan_records SET result=?,charge_id=? WHERE id=?',[result,ins.insertId || saved.insertId,saved.insertId]);
+        payload={result,staff:{code:staff.staff_code,barcode:staff.barcode,full_name:staff.full_name,department:staff.department,daily_transport_rate:rate},charge:{id:ins.insertId || saved.insertId,boarding_date:today.boarding_date,daily_rate:rate,amount:rate},duplicate:false,createdAt:today.boarding_date};
       }
     } else {
       const [rows]=await c.execute('SELECT s.id,s.roll_number,s.full_name,s.department,s.annual_fee,s.amount_paid,s.fee_status,s.amount_due,b.bus_name,st.stop_name FROM students s LEFT JOIN buses b ON b.id=s.bus_id LEFT JOIN stops st ON st.id=s.stop_id WHERE s.roll_number=?',[idValue]);
@@ -290,14 +296,20 @@ app.post('/api/verify', async (req,res) => {
         // Fallback check against staff
         const [[fallbackStaff]]=await c.execute('SELECT id,staff_code,barcode,full_name,department,daily_transport_rate FROM staff WHERE staff_code=? OR barcode=? FOR UPDATE',[idValue,idValue]);
         if (fallbackStaff) {
+          const rate = Number(fallbackStaff.daily_transport_rate) > 0 ? Number(fallbackStaff.daily_transport_rate) : 30;
           const [[today]]=await c.query('SELECT CURRENT_DATE() boarding_date');
-          const [saved]=await c.execute("INSERT INTO scan_records (roll_number,staff_id,scan_type,result,scanned_by) VALUES (?,?,'staff','Error',?)",[idValue,fallbackStaff.id,scannedById]);
-          const [ins]=await c.execute('INSERT INTO staff_boarding_charges (staff_id,boarding_date,daily_rate,amount,scan_record_id) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)',[fallbackStaff.id,today.boarding_date,fallbackStaff.daily_transport_rate,fallbackStaff.daily_transport_rate,saved.insertId]);
-          const duplicate=ins.affectedRows===0;
-          const [[charge]]=await c.execute('SELECT id,boarding_date,daily_rate,amount,created_at FROM staff_boarding_charges WHERE staff_id=? AND boarding_date=?',[fallbackStaff.id,today.boarding_date]);
-          const result=duplicate?'Already charged today':'Staff boarding recorded';
-          await c.execute('UPDATE scan_records SET result=?,charge_id=? WHERE id=?',[result,charge.id,saved.insertId]);
-          payload={result,staff:{code:fallbackStaff.staff_code,barcode:fallbackStaff.barcode,full_name:fallbackStaff.full_name,department:fallbackStaff.department,daily_transport_rate:fallbackStaff.daily_transport_rate},charge,duplicate,createdAt:today.boarding_date};
+          const [saved]=await c.execute("INSERT INTO scan_records (roll_number,staff_id,scan_type,result,scanned_by) VALUES (?,?,'staff','Staff boarding recorded',?)",[idValue,fallbackStaff.id,scannedById]);
+          const [ins]=await c.execute('INSERT INTO staff_boarding_charges (staff_id,boarding_date,daily_rate,amount,scan_record_id) VALUES (?,?,?,?,?)',[fallbackStaff.id,today.boarding_date,rate,rate,saved.insertId]).catch(async (err) => {
+            if (err && err.code === 'ER_DUP_ENTRY') {
+              await c.execute('UPDATE staff_boarding_charges SET amount=amount+?, scan_record_id=? WHERE staff_id=? AND boarding_date=?', [rate, saved.insertId, fallbackStaff.id, today.boarding_date]);
+              const [[cRow]] = await c.execute('SELECT id,boarding_date,daily_rate,amount,created_at FROM staff_boarding_charges WHERE staff_id=? AND boarding_date=?', [fallbackStaff.id, today.boarding_date]);
+              return [{ insertId: cRow ? cRow.id : saved.insertId, affectedRows: 1 }, []];
+            }
+            throw err;
+          });
+          const result='Staff boarding recorded';
+          await c.execute('UPDATE scan_records SET result=?,charge_id=? WHERE id=?',[result,ins.insertId || saved.insertId,saved.insertId]);
+          payload={result,staff:{code:fallbackStaff.staff_code,barcode:fallbackStaff.barcode,full_name:fallbackStaff.full_name,department:fallbackStaff.department,daily_transport_rate:rate},charge:{id:ins.insertId || saved.insertId,boarding_date:today.boarding_date,daily_rate:rate,amount:rate},duplicate:false,createdAt:today.boarding_date};
         } else {
           const scanType = isStudentFormat ? 'student' : 'unknown';
           const [saved]=await c.execute("INSERT INTO scan_records (roll_number,student_id,scan_type,result,scanned_by,bus_id) VALUES (?,NULL,?, 'Unknown/Unable to Verify',?,NULL)",[idValue,scanType,scannedById]);
@@ -335,9 +347,16 @@ app.post('/api/student/payment', requireRole('student'), async (req,res) => {
   }catch{await c.rollback().catch(()=>{});res.status(503).json({error:'Payment was not completed. Try again.'});}finally{c.release();}
 });
 app.get('/api/staff-passenger/me', requireRole('staff_passenger'), async (req,res) => {
-  try {const sid=req.session.user.staffId;const [[staff]]=await db.execute('SELECT st.id,st.staff_code,st.full_name,st.department,st.daily_transport_rate,b.bus_name,sp.stop_name,r.route_name FROM staff st LEFT JOIN buses b ON b.id=st.bus_id LEFT JOIN stops sp ON sp.id=st.stop_id LEFT JOIN routes r ON r.id=sp.route_id WHERE st.id=?',[sid]);if(!staff)return res.status(404).json({error:'Staff transport record not found.'});
-    const [charges]=await db.execute('SELECT boarding_date,daily_rate,amount,created_at FROM staff_boarding_charges WHERE staff_id=? ORDER BY boarding_date DESC LIMIT 500',[sid]);const [payments]=await db.execute("SELECT amount,status,reference,created_at FROM staff_payments WHERE staff_id=? ORDER BY created_at DESC LIMIT 500",[sid]);
-    const [monthly]=await db.execute("SELECT DATE_FORMAT(boarding_date,'%Y-%m') month,COUNT(*) chargeable_days,SUM(amount) charges FROM staff_boarding_charges WHERE staff_id=? GROUP BY DATE_FORMAT(boarding_date,'%Y-%m') ORDER BY month DESC",[sid]);const [[totals]]=await db.execute("SELECT COALESCE((SELECT SUM(amount) FROM staff_boarding_charges WHERE staff_id=?),0) charges,COALESCE((SELECT SUM(amount) FROM staff_payments WHERE staff_id=? AND status='Simulated'),0) payments",[sid,sid]);res.json({staff,charges,payments,monthly,totals});
+  try {
+    const sid=req.session.user.staffId;
+    const [[staff]]=await db.execute('SELECT st.id,st.staff_code,st.barcode,st.full_name,st.department,st.daily_transport_rate,b.bus_name,sp.stop_name,r.route_name FROM staff st LEFT JOIN buses b ON b.id=st.bus_id LEFT JOIN stops sp ON sp.id=st.stop_id LEFT JOIN routes r ON r.id=sp.route_id WHERE st.id=?',[sid]);
+    if(!staff)return res.status(404).json({error:'Staff transport record not found.'});
+    const [charges]=await db.execute('SELECT id,boarding_date,daily_rate,amount,created_at FROM staff_boarding_charges WHERE staff_id=? ORDER BY created_at DESC, boarding_date DESC LIMIT 500',[sid]);
+    const [payments]=await db.execute("SELECT id,amount,status,reference,created_at FROM staff_payments WHERE staff_id=? ORDER BY created_at DESC LIMIT 500",[sid]);
+    const [scans]=await db.execute("SELECT id,roll_number,scan_type,result,created_at FROM scan_records WHERE staff_id=? ORDER BY created_at DESC LIMIT 100",[sid]);
+    const [monthly]=await db.execute("SELECT DATE_FORMAT(boarding_date,'%Y-%m') month,COUNT(*) chargeable_days,SUM(amount) charges FROM staff_boarding_charges WHERE staff_id=? GROUP BY DATE_FORMAT(boarding_date,'%Y-%m') ORDER BY month DESC",[sid]);
+    const [[totals]]=await db.execute("SELECT COALESCE((SELECT SUM(amount) FROM staff_boarding_charges WHERE staff_id=?),0) charges,COALESCE((SELECT SUM(amount) FROM staff_payments WHERE staff_id=? AND status='Simulated'),0) payments",[sid,sid]);
+    res.json({staff,charges,payments,scans,monthly,totals});
   }catch{res.status(503).json({error:'Staff fee details unavailable.'});}
 });
 app.post('/api/staff-passenger/payment', requireRole('staff_passenger'), async (req,res) => {
@@ -676,12 +695,19 @@ async function verifyPassenger(rawId, busId = null) {
         payload = { ok: true, eligible: false, notOnRecord: true, isStaff: true, code: idValue, result: 'Unknown/Unable to Verify', message: 'Staff 8-digit QR code not found' };
         statusCode = 200;
       } else {
+        const rate = Number(staff.daily_transport_rate) > 0 ? Number(staff.daily_transport_rate) : 30;
         const [saved] = await c.execute("INSERT INTO scan_records (roll_number,staff_id,scan_type,result,bus_id) VALUES (?,?,'staff','Staff boarding recorded',?)", [idValue, staff.id, busId]);
-        const [ins] = await c.execute('INSERT INTO staff_boarding_charges (staff_id,boarding_date,daily_rate,amount,scan_record_id) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)', [staff.id, today.boarding_date, staff.daily_transport_rate, staff.daily_transport_rate, saved.insertId]);
-        const duplicate = ins.affectedRows === 0;
-        const result = duplicate ? 'Already charged today' : 'Staff boarding recorded';
+        const [ins] = await c.execute('INSERT INTO staff_boarding_charges (staff_id,boarding_date,daily_rate,amount,scan_record_id) VALUES (?,?,?,?,?)', [staff.id, today.boarding_date, rate, rate, saved.insertId]).catch(async (err) => {
+          if (err && err.code === 'ER_DUP_ENTRY') {
+            await c.execute('UPDATE staff_boarding_charges SET amount=amount+?, scan_record_id=? WHERE staff_id=? AND boarding_date=?', [rate, saved.insertId, staff.id, today.boarding_date]);
+            const [[cRow]] = await c.execute('SELECT id,boarding_date,daily_rate,amount,created_at FROM staff_boarding_charges WHERE staff_id=? AND boarding_date=?', [staff.id, today.boarding_date]);
+            return [{ insertId: cRow ? cRow.id : saved.insertId, affectedRows: 1 }, []];
+          }
+          throw err;
+        });
+        const result = 'Staff boarding recorded';
         await c.execute('UPDATE scan_records SET result=?,charge_id=? WHERE id=?', [result, ins.insertId || saved.insertId, saved.insertId]);
-        payload = { ok: true, eligible: true, result, staff: { code: staff.staff_code, barcode: staff.barcode, name: staff.full_name, rate: staff.daily_transport_rate }, duplicate };
+        payload = { ok: true, eligible: true, result, staff: { code: staff.staff_code, barcode: staff.barcode, name: staff.full_name, rate }, duplicate: false };
         statusCode = 200;
       }
     } else {
@@ -691,13 +717,20 @@ async function verifyPassenger(rawId, busId = null) {
         // Fallback check against staff
         const [[fallbackStaff]] = await c.execute('SELECT id,staff_code,barcode,full_name,department,daily_transport_rate FROM staff WHERE staff_code=? OR barcode=? FOR UPDATE', [idValue, idValue]);
         if (fallbackStaff) {
+          const rate = Number(fallbackStaff.daily_transport_rate) > 0 ? Number(fallbackStaff.daily_transport_rate) : 30;
           const [[today]] = await c.query('SELECT CURRENT_DATE() boarding_date');
           const [saved] = await c.execute("INSERT INTO scan_records (roll_number,staff_id,scan_type,result,bus_id) VALUES (?,?,'staff','Staff boarding recorded',?)", [idValue, fallbackStaff.id, busId]);
-          const [ins] = await c.execute('INSERT INTO staff_boarding_charges (staff_id,boarding_date,daily_rate,amount,scan_record_id) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE id=LAST_INSERT_ID(id)', [fallbackStaff.id, today.boarding_date, fallbackStaff.daily_transport_rate, fallbackStaff.daily_transport_rate, saved.insertId]);
-          const duplicate = ins.affectedRows === 0;
-          const result = duplicate ? 'Already charged today' : 'Staff boarding recorded';
+          const [ins] = await c.execute('INSERT INTO staff_boarding_charges (staff_id,boarding_date,daily_rate,amount,scan_record_id) VALUES (?,?,?,?,?)', [fallbackStaff.id, today.boarding_date, rate, rate, saved.insertId]).catch(async (err) => {
+            if (err && err.code === 'ER_DUP_ENTRY') {
+              await c.execute('UPDATE staff_boarding_charges SET amount=amount+?, scan_record_id=? WHERE staff_id=? AND boarding_date=?', [rate, saved.insertId, fallbackStaff.id, today.boarding_date]);
+              const [[cRow]] = await c.execute('SELECT id,boarding_date,daily_rate,amount,created_at FROM staff_boarding_charges WHERE staff_id=? AND boarding_date=?', [fallbackStaff.id, today.boarding_date]);
+              return [{ insertId: cRow ? cRow.id : saved.insertId, affectedRows: 1 }, []];
+            }
+            throw err;
+          });
+          const result = 'Staff boarding recorded';
           await c.execute('UPDATE scan_records SET result=?,charge_id=? WHERE id=?', [result, ins.insertId || saved.insertId, saved.insertId]);
-          payload = { ok: true, eligible: true, result, staff: { code: fallbackStaff.staff_code, barcode: fallbackStaff.barcode, name: fallbackStaff.full_name, rate: fallbackStaff.daily_transport_rate }, duplicate };
+          payload = { ok: true, eligible: true, result, staff: { code: fallbackStaff.staff_code, barcode: fallbackStaff.barcode, name: fallbackStaff.full_name, rate }, duplicate: false };
           statusCode = 200;
         } else {
           const scanType = isStudentFormat ? 'student' : 'unknown';

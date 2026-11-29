@@ -76,6 +76,11 @@ class InMemoryDB {
         const reloaded = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
         if (reloaded && typeof reloaded === 'object') {
           this.data = reloaded;
+          if (!this.data.registration_requests) this.data.registration_requests = [];
+          if (!this.data.staff_boarding_charges) this.data.staff_boarding_charges = [];
+          if (!this.data.staff_payments) this.data.staff_payments = [];
+          if (!this.data.scan_records) this.data.scan_records = [];
+          if (!this.data.payments) this.data.payments = [];
         }
       } catch (_) {}
     }
@@ -182,17 +187,43 @@ class InMemoryDB {
 
     // 9. INSERT INTO scan_records
     if (upper.startsWith('INSERT INTO SCAN_RECORDS')) {
-      const newId = this.scanIdSeq++;
+      const newId = (this.data.scan_records.reduce((max, r) => Math.max(max, r.id || 0), 0) || 0) + 1;
       const now = new Date().toISOString();
+      const isStaff = upper.includes('STAFF_ID') || upper.includes("'STAFF'") || (params && params.includes('staff'));
+      const isStudent = !isStaff && (upper.includes('STUDENT_ID') || upper.includes("'STUDENT'") || (params && params.includes('student')));
+
+      let roll_number = params[0] || null;
+      let student_id = null;
+      let staff_id = null;
+      let scan_type = isStaff ? 'staff' : (isStudent ? 'student' : 'unknown');
+      let result = 'Staff boarding recorded';
+      let scanned_by = null;
+      let bus_id = 1;
+
+      if (isStaff) {
+        staff_id = Number(params[1]) || null;
+        scanned_by = params[2] || null;
+        bus_id = params[3] || 1;
+        result = 'Staff boarding recorded';
+      } else if (isStudent) {
+        student_id = Number(params[1]) || null;
+        result = params[2] || 'Eligible';
+        scanned_by = params[3] || null;
+        bus_id = params[4] || 1;
+      } else {
+        result = params[2] || params[3] || 'Unknown/Unable to Verify';
+        scanned_by = params[3] || null;
+      }
+
       const record = {
         id: newId,
-        roll_number: params[0] || null,
-        student_id: params[1] || null,
-        staff_id: params[1] || null,
-        scan_type: params[1] === 'staff' ? 'staff' : (params[2] || 'student'),
-        result: params[2] || params[3] || 'Eligible',
-        scanned_by: params[3] || null,
-        bus_id: params[4] || 1,
+        roll_number,
+        student_id,
+        staff_id,
+        scan_type,
+        result,
+        scanned_by,
+        bus_id,
         created_at: now
       };
       this.data.scan_records.unshift(record);
@@ -200,18 +231,14 @@ class InMemoryDB {
       return [{ insertId: newId, affectedRows: 1 }, []];
     }
 
-    // 9b. Staff boarding charges handlers
+    // 9b. Staff boarding charges handlers (30 Rs per scan complete)
     if (upper.startsWith('INSERT INTO STAFF_BOARDING_CHARGES')) {
       const staffId = Number(params[0]);
       const bDate = params[1] || new Date().toISOString().split('T')[0];
-      const rate = Number(params[2]) || 30;
-      const amt = Number(params[3]) || rate;
+      const rate = 30; // 30 Rs per scan complete
+      const amt = 30;
       const scanId = Number(params[4]);
-      const existing = this.data.staff_boarding_charges.find(c => Number(c.staff_id) === staffId && c.boarding_date === bDate);
-      if (existing) {
-        return [{ insertId: existing.id, affectedRows: 0 }, []];
-      }
-      const newChargeId = this.data.staff_boarding_charges.length + 1;
+      const newChargeId = (this.data.staff_boarding_charges.reduce((max, c) => Math.max(max, c.id || 0), 0) || 0) + 1;
       const newCharge = {
         id: newChargeId,
         staff_id: staffId,
@@ -221,12 +248,28 @@ class InMemoryDB {
         scan_record_id: scanId,
         created_at: new Date().toISOString()
       };
-      this.data.staff_boarding_charges.push(newCharge);
+      this.data.staff_boarding_charges.unshift(newCharge);
       this.save();
       return [{ insertId: newChargeId, affectedRows: 1 }, []];
     }
 
-    if (upper.includes('FROM STAFF_BOARDING_CHARGES WHERE STAFF_ID=?')) {
+    // Staff monthly charges summary
+    if (upper.includes('FROM STAFF_BOARDING_CHARGES') && upper.includes('DATE_FORMAT(BOARDING_DATE') && upper.includes('GROUP BY')) {
+      const sid = Number(params[0]);
+      const charges = (this.data.staff_boarding_charges || []).filter(c => Number(c.staff_id) === sid);
+      const groups = {};
+      for (const c of charges) {
+        const month = String(c.boarding_date || '').slice(0, 7) || new Date().toISOString().slice(0, 7);
+        if (!groups[month]) groups[month] = { month, chargeable_days: 0, charges: 0 };
+        groups[month].chargeable_days += 1;
+        groups[month].charges += Number(c.amount || 0);
+      }
+      const monthly = Object.values(groups).sort((a, b) => b.month.localeCompare(a.month));
+      return [monthly, []];
+    }
+
+    // Single charge query right after boarding scan
+    if (upper.includes('FROM STAFF_BOARDING_CHARGES WHERE STAFF_ID=?') && upper.includes('AND BOARDING_DATE=?')) {
       const staffId = Number(params[0]);
       const bDate = params[1];
       const charge = this.data.staff_boarding_charges.find(c => Number(c.staff_id) === staffId && (!bDate || c.boarding_date === bDate)) || {
@@ -240,14 +283,49 @@ class InMemoryDB {
       return [[charge], []];
     }
 
-    if (upper.includes('FROM STAFF_BOARDING_CHARGES')) {
+    // Totals query (sum of charges and sum of payments)
+    if (upper.includes('SUM(AMOUNT) FROM STAFF_BOARDING_CHARGES') && upper.includes('SUM(AMOUNT) FROM STAFF_PAYMENTS')) {
       const sid = Number(params[0]);
-      const list = this.data.staff_boarding_charges.filter(c => Number(c.staff_id) === sid);
+      const charges = (this.data.staff_boarding_charges || []).filter(c => Number(c.staff_id) === sid).reduce((sum, c) => sum + Number(c.amount || 0), 0);
+      const payments = (this.data.staff_payments || []).filter(p => Number(p.staff_id) === sid && p.status === 'Simulated').reduce((sum, p) => sum + Number(p.amount || 0), 0);
+      return [[{ charges, payments }], []];
+    }
+
+    // List of charges for a staff member
+    if (!upper.includes('FROM STAFF ST') && (upper.includes('FROM STAFF_BOARDING_CHARGES WHERE STAFF_ID=?') || upper.includes('FROM STAFF_BOARDING_CHARGES'))) {
+      const sid = Number(params[0]);
+      const list = (this.data.staff_boarding_charges || []).filter(c => Number(c.staff_id) === sid);
       return [list, []];
     }
 
+    // UPDATE scan_records SET result=?,charge_id=? WHERE id=?
     if (upper.startsWith('UPDATE SCAN_RECORDS')) {
+      const lastParamId = Number(params[params.length - 1]);
+      const rec = this.data.scan_records.find(r => Number(r.id) === lastParamId);
+      if (rec) {
+        if (upper.includes('RESULT=?') && upper.includes('CHARGE_ID=?')) {
+          rec.result = params[0];
+          rec.charge_id = Number(params[1]);
+        } else if (upper.includes('RESULT=?')) {
+          rec.result = params[0];
+        }
+        this.save();
+      }
       return [{ affectedRows: 1 }, []];
+    }
+
+    // Staff scan history query
+    if (upper.includes('FROM SCAN_RECORDS WHERE STAFF_ID=?')) {
+      const sid = Number(params[0]);
+      const list = (this.data.scan_records || []).filter(r => Number(r.staff_id) === sid);
+      return [list, []];
+    }
+
+    // Student scan history query
+    if (upper.includes('FROM SCAN_RECORDS WHERE STUDENT_ID=?')) {
+      const sid = Number(params[0]);
+      const list = (this.data.scan_records || []).filter(r => Number(r.student_id) === sid);
+      return [list, []];
     }
 
     // 10. SELECT created_at FROM scan_records WHERE id=?
@@ -304,12 +382,35 @@ class InMemoryDB {
       return [[{ total: this.data.scan_records.length }], []];
     }
     if (upper.includes('SELECT SR.ID,SR.ROLL_NUMBER')) {
-      const recent = this.data.scan_records.slice(0, 30).map(sr => ({
-        ...sr,
-        student_name: 'Aarav Demo',
-        staff_name: 'Meena Demo',
-        bus_name: 'Demo Bus 1'
-      }));
+      const recent = (this.data.scan_records || []).slice(0, 50).map(sr => {
+        let student_name = null;
+        let staff_name = null;
+        if (sr.staff_id) {
+          const st = (this.data.staff || []).find(s => Number(s.id) === Number(sr.staff_id));
+          if (st) staff_name = st.full_name;
+        } else if (sr.scan_type === 'staff') {
+          const st = (this.data.staff || []).find(s => String(s.staff_code) === String(sr.roll_number) || String(s.barcode) === String(sr.roll_number));
+          if (st) staff_name = st.full_name;
+        }
+        if (sr.student_id) {
+          const s = (this.data.students || []).find(stu => Number(stu.id) === Number(sr.student_id));
+          if (s) student_name = s.full_name;
+        } else if (sr.scan_type === 'student') {
+          const s = (this.data.students || []).find(stu => String(stu.roll_number) === String(sr.roll_number));
+          if (s) student_name = s.full_name;
+        }
+        const bus = (this.data.buses || []).find(b => Number(b.id) === Number(sr.bus_id)) || (this.data.buses || [])[0];
+        return {
+          id: sr.id,
+          roll_number: sr.roll_number,
+          scan_type: sr.scan_type,
+          student_name,
+          staff_name,
+          result: sr.result,
+          bus_name: bus ? bus.bus_name : 'Demo Bus 1',
+          created_at: sr.created_at
+        };
+      });
       return [recent, []];
     }
 
@@ -438,17 +539,26 @@ class InMemoryDB {
     // 17d. Admin staff list
     if (upper.includes('FROM STAFF ST LEFT JOIN')) {
       const search = String(params[0] || '').replace(/%/g, '').toLowerCase();
-      const filtered = this.data.staff.filter(st => 
+      const filtered = (this.data.staff || []).filter(st => 
         !search || 
-        String(st.staff_code).toLowerCase().includes(search) || 
-        String(st.full_name).toLowerCase().includes(search)
-      ).map(st => ({
-        ...st,
-        chargeable_days: 12,
-        total_charges: 360,
-        total_payments: 360,
-        balance: 0
-      }));
+        String(st.staff_code || '').toLowerCase().includes(search) || 
+        (st.barcode && String(st.barcode).toLowerCase().includes(search)) || 
+        String(st.full_name || '').toLowerCase().includes(search)
+      ).map(st => {
+        const charges = (this.data.staff_boarding_charges || []).filter(c => Number(c.staff_id) === Number(st.id));
+        const payments = (this.data.staff_payments || []).filter(p => Number(p.staff_id) === Number(st.id) && p.status === 'Simulated');
+        const total_charges = charges.reduce((sum, c) => sum + Number(c.amount || 0), 0);
+        const total_payments = payments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+        const chargeable_days = charges.length;
+        const balance = Math.max(0, total_charges - total_payments);
+        return {
+          ...st,
+          chargeable_days,
+          total_charges,
+          total_payments,
+          balance
+        };
+      });
       return [filtered, []];
     }
 
