@@ -480,7 +480,7 @@ function showResult(title, detail, kind) {
   if (countdownInterval) clearInterval(countdownInterval);
 
   let secondsLeft = 2;
-  const accentColor = kind === 'success' ? '#16a34a' : kind === 'pending' ? '#ca8a04' : '#dc2626';
+  const accentColor = kind === 'success' ? '#10b981' : kind === 'pending' ? '#f59e0b' : '#ef4444';
   box.innerHTML = `<div class="result ${kind}">
     <strong>${escapeHtml(title)}</strong>
     <span>${escapeHtml(detail)}</span>
@@ -488,8 +488,8 @@ function showResult(title, detail, kind) {
       <span class="auto-scan-badge" id="auto-refresh-countdown">🔄 Auto-refreshing in ${secondsLeft}s · Ready for next passenger</span>
       <button type="button" class="text-button" id="scan-refresh-now" style="font-weight:700;">🔄 Refresh Scanner Now</button>
     </div>
-    <div style="height:3.5px;background:rgba(0,0,0,0.08);border-radius:2px;overflow:hidden;margin-top:6px;">
-      <div id="refresh-progress-bar" style="height:100%;background:${accentColor};width:100%;transition:width 2000ms linear;"></div>
+    <div style="height:3.5px;background:rgba(255,255,255,0.08);border-radius:2px;overflow:hidden;margin-top:6px;">
+      <div id="refresh-progress-bar" style="height:100%;background:${accentColor};width:100%;transition:width 2000ms linear;box-shadow:0 0 10px ${accentColor};"></div>
     </div>
   </div>`;
 
