@@ -26,7 +26,7 @@
         <form id="registration-form" class="hidden auth-extra">
           <div class="eyebrow">NEW ACCOUNT REQUEST</div><h2>Register</h2>
           <label>Register as<select name="role" required><option value="student">Student</option><option value="staff_passenger">Staff</option></select></label>
-          <label>Full name<input name="fullName" maxlength="120" required></label><label id="registration-id-label">Student roll number<input name="username" maxlength="20" required></label>
+          <label>Full name<input name="fullName" maxlength="120" required></label><label id="registration-id-label">Student roll number (6 digits)<input name="username" maxlength="20" placeholder="e.g. 680377" required></label>
           <label>Department<input name="department" maxlength="80" required></label><label>Phone number<input name="phone" type="tel" maxlength="24" required></label><label>Address<textarea name="address" maxlength="500" required></textarea></label>
           <label id="study-year">Year of study<input name="yearOfStudy" type="number" min="1" max="8" value="1" required></label>
           <label>Preferred route<select name="routeId" id="registration-route" required><option value="">Loading routes…</option></select></label>
@@ -34,7 +34,7 @@
           <button class="button primary full">Submit request</button><div id="registration-error" class="form-error" role="alert"></div>
           <button class="text-button auth-switch" id="show-login" type="button">Back to sign in</button>
         </form>
-        <form id="status-form" class="auth-extra status-check"><label>Check application status<input name="username" placeholder="Roll number or staff ID" required></label><button class="button secondary">Check status</button><div id="status-result" role="status"></div></form>
+        <form id="status-form" class="auth-extra status-check"><label>Check application status<input name="username" placeholder="6-digit student roll or 8-digit staff ID" required></label><button class="button secondary">Check status</button><div id="status-result" role="status"></div></form>
       </div>
     </section>
     <section id="workspace-view" class="hidden">

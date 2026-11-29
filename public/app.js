@@ -40,9 +40,33 @@ byId('login-form').addEventListener('submit', async event => {
 });
 byId('show-registration').addEventListener('click',()=>{byId('login-form').classList.add('hidden');byId('registration-form').classList.remove('hidden');byId('status-form').classList.add('hidden');loadRegistrationRoutes();});
 byId('show-login').addEventListener('click',()=>{byId('registration-form').classList.add('hidden');byId('status-form').classList.remove('hidden');byId('login-form').classList.remove('hidden');});
-byId('registration-form').elements.role.addEventListener('change',e=>{const student=e.target.value==='student';byId('registration-id-label').firstChild.textContent=student?'Student roll number':'Staff ID';byId('study-year').classList.toggle('hidden',!student);byId('study-year').querySelector('input').required=student;});
+byId('registration-form').elements.role.addEventListener('change',e=>{
+  const student=e.target.value==='student';
+  byId('registration-id-label').firstChild.textContent=student?'Student roll number (6 digits)':'Staff ID / Barcode (8 digits)';
+  byId('study-year').classList.toggle('hidden',!student);
+  byId('study-year').querySelector('input').required=student;
+  byId('registration-form').elements.username.placeholder=student?'e.g. 680377':'e.g. 80000001';
+});
 async function loadRegistrationRoutes(){try{const d=await api('/api/registration/routes');byId('registration-route').innerHTML='<option value="">Choose a route</option>'+d.routes.map(r=>`<option value="${r.id}">${escapeHtml(r.route_name)}</option>`).join('');}catch(e){byId('registration-route').innerHTML='<option value="">Routes unavailable</option>';}}
-byId('registration-form').addEventListener('submit',async e=>{e.preventDefault();const f=e.currentTarget,d=Object.fromEntries(new FormData(f));const error=byId('registration-error');error.textContent='';if(d.password!==d.confirmPassword){error.textContent='Passwords do not match.';return;}try{const result=await api('/api/register',{method:'POST',body:JSON.stringify({...d,routeId:Number(d.routeId),yearOfStudy:Number(d.yearOfStudy)})});f.reset();showMessage(`${result.message} Save your ID to check the application status.`,'success');byId('status-form').elements.username.value=result.username;byId('status-form').classList.remove('hidden');byId('registration-form').classList.add('hidden');byId('login-form').classList.remove('hidden');}catch(err){error.textContent=err.message;}});
+byId('registration-form').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const f=e.currentTarget,d=Object.fromEntries(new FormData(f));
+  const error=byId('registration-error');
+  error.textContent='';
+  const un=String(d.username||'').trim();
+  if(d.role==='student'&&!/^\d{6}$/.test(un)){error.textContent='Student roll number must be exactly 6 digits (e.g. 680377).';return;}
+  if(d.role==='staff_passenger'&&!/^\d{8}$/.test(un)&&!/^STF[A-Z0-9-]{1,17}$/i.test(un)){error.textContent='Staff barcode must be exactly 8 digits (e.g. 80000001) or STF code.';return;}
+  if(d.password!==d.confirmPassword){error.textContent='Passwords do not match.';return;}
+  try{
+    const result=await api('/api/register',{method:'POST',body:JSON.stringify({...d,username:un,routeId:Number(d.routeId),yearOfStudy:Number(d.yearOfStudy)})});
+    f.reset();
+    showMessage(`${result.message} Save your ID to check the application status.`,'success');
+    byId('status-form').elements.username.value=result.username;
+    byId('status-form').classList.remove('hidden');
+    byId('registration-form').classList.add('hidden');
+    byId('login-form').classList.remove('hidden');
+  }catch(err){error.textContent=err.message;}
+});
 byId('status-form').addEventListener('submit',async e=>{e.preventDefault();const target=byId('status-result');target.textContent='';try{const d=await api(`/api/registration/status/${encodeURIComponent(e.currentTarget.elements.username.value)}`),r=d.request;target.textContent=`${r.status}${r.rejection_reason?`: ${r.rejection_reason}`:''}`;target.className=r.status==='Approved'?'success-text':r.status==='Rejected'?'error-text':'muted';}catch(err){target.textContent=err.message;target.className='error-text';}});
 
 document.querySelectorAll('input[type="password"]').forEach(input=>{const toggle=document.createElement('span');toggle.className='password-toggle';toggle.innerHTML='<input type="checkbox"><span>Show password</span>';toggle.querySelector('input').addEventListener('change',e=>{input.type=e.target.checked?'text':'password';});input.insertAdjacentElement('afterend',toggle);});
@@ -117,7 +141,7 @@ function renderVerifier({admin=false}={}) {
   }
   const savedEsp32Url = escapeHtml(currentEsp32);
   workspace.innerHTML=`<div class="two-col"><section class="card verify-card"><div class="section-head"><div><div class="eyebrow">${admin?'ADMIN · MANUAL TEST':'BOARDING CHECK'}</div><h2>Verify transport status</h2></div><span class="mini-badge">${admin?'TEST TOOL':'BUS STAFF'}</span></div>
-    <p class="muted">Scan a student or staff ID barcode, or enter it manually. Student rolls use six digits; staff IDs look like STF001.</p>
+    <p class="muted">Scan a 6-digit student roll number or 8-digit staff ID barcode, or enter it manually.</p>
     
     <div class="camera-source-selector">
       <button type="button" id="source-device-btn" class="button ${state.cameraMode==='device'?'secondary active-source':'ghost'} small">📱 Device Camera</button>
@@ -148,7 +172,7 @@ function renderVerifier({admin=false}={}) {
       <div id="camera-placeholder" class="camera-placeholder ${state.esp32Active?'hidden':''}">
         <span class="camera-icon" aria-hidden="true"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h3l1.5-2h7L17 7h3v12H4z"/><circle cx="12" cy="13" r="3.5"/><path d="M8 9h.01"/></svg></span>
         <b id="placeholder-title">${state.cameraMode==='esp32'?'ESP32-CAM Wi-Fi Stream':'Camera scan'}</b>
-        <span id="placeholder-desc">${state.cameraMode==='esp32'?'Click Connect ESP32-CAM to stream and scan student barcodes.':'Supports common 1D and 2D barcode formats.'}</span>
+        <span id="placeholder-desc">${state.cameraMode==='esp32'?'Click Connect ESP32-CAM to stream and scan 6-digit student and 8-digit staff barcodes.':'Supports 6-digit student rolls, 8-digit staff barcodes, and general barcodes.'}</span>
       </div>
     </div>
     <div id="scanner-message" class="small muted" role="status">Camera access requires permission and may require HTTPS on a phone.</div>
@@ -167,7 +191,7 @@ function renderVerifier({admin=false}={}) {
       <button id="use-decoded" class="button primary hidden" type="button">Use decoded code</button>
     </div>
     <div class="divider"><span>OR ENTER MANUALLY</span></div>
-    <form id="verify-form"><label for="roll-input">Student roll number or staff ID</label><div class="input-action"><input id="roll-input" maxlength="20" autocomplete="off" placeholder="e.g. 680377 or STF001" required><button class="button primary" type="submit">Verify / board</button></div></form>
+    <form id="verify-form"><label for="roll-input">Student roll number (6-digit) or Staff barcode (8-digit)</label><div class="input-action"><input id="roll-input" maxlength="20" autocomplete="off" placeholder="e.g. 680377 (student) or 80000001 (staff)" required><button class="button primary" type="submit">Verify / board</button></div></form>
     <div id="verify-result" class="result-slot" aria-live="polite"></div></section>
     <aside class="card side-card"><div class="eyebrow">SCANNER NOTES</div><h3>Barcode and QR support</h3><p>ZXing checks common linear formats such as Code 128, Code 39, Code 93, ITF, Codabar and EAN/UPC, plus QR, Data Matrix, Aztec and PDF417.</p><p class="muted">A six-digit decoded value such as 680377 is accepted. The college ID’s exact barcode format is not confirmed; check the decoded value before submitting. If the value is wrong or unreadable, enter the roll manually or request manual review.</p><div class="privacy-note">Camera frames stay in this browser and are not uploaded or saved.</div></aside></div>${history}`;
   byId('verify-form').addEventListener('submit',submitVerification);
@@ -294,23 +318,49 @@ function renderVerificationResult(data) {
   }
 
   const scannedVal = String(byId('roll-input')?.value || data.code || '').trim();
+  const is8Digit = /^\d{8}$/.test(scannedVal);
+  const is6Digit = /^\d{6}$/.test(scannedVal);
 
-  if (data.staff) { const c=data.charge||{}; const title=data.duplicate?'ALREADY CHARGED TODAY':'STAFF BOARDING RECORDED'; const detail=`${data.staff.full_name} · ${data.staff.staff_code} · ${data.staff.department} · Daily rate ₹${Number(data.staff.daily_transport_rate).toFixed(2)} · ${data.duplicate?'Today’s charge':'Daily charge'} ₹${Number(c.amount||0).toFixed(2)} · ${String(c.boarding_date||data.createdAt||'').slice(0,10)}`; showResult(title,detail,data.duplicate?'pending':'success'); return; }
-  const student=data.student; let title, detail, kind;
-  if (data.result==='Eligible') { title='ELIGIBLE TO BOARD'; detail='Transport fee is paid.'; kind='success'; }
-  else if (data.result==='Fee Pending') { title='NOT ELIGIBLE — FEE PENDING'; detail=`Pending amount: ₹${Number(student?.amount_due||0).toLocaleString('en-IN')}.`; kind='pending'; }
-  else if (data.notOnRecord || !student) {
-    title=`NOT ON RECORD (${scannedVal || 'UNKNOWN'})`;
-    detail=`Barcode "${scannedVal || data.code || 'Code'}" scanned successfully, but no matching student or staff record was found. Scan attempt recorded.`;
-    kind='unknown';
-  } else {
-    title='UNABLE TO VERIFY — MANUAL REVIEW REQUIRED';
-    detail=scannedVal.toUpperCase().startsWith('STF')?'No matching staff record was found. No charge was created.':'No matching student record was found.';
-    kind='unknown';
+  if (data.staff) {
+    const c = data.charge || {};
+    const title = data.duplicate ? 'ALREADY CHARGED TODAY (STAFF)' : 'STAFF BOARDING RECORDED (8-DIGIT)';
+    const staffIdDisplay = data.staff.barcode ? `${data.staff.barcode} (${data.staff.code || data.staff.staff_code})` : (data.staff.code || data.staff.staff_code);
+    const detail = `Staff: ${data.staff.full_name || data.staff.name} · ID: ${staffIdDisplay} · Dept: ${data.staff.department || 'Staff'} · Daily rate ₹${Number(data.staff.daily_transport_rate || data.staff.rate || 0).toFixed(2)} · ${data.duplicate ? 'Today’s charge' : 'Daily charge'} ₹${Number(c.amount || 0).toFixed(2)} · ${String(c.boarding_date || data.createdAt || '').slice(0, 10)}`;
+    showResult(title, detail, data.duplicate ? 'pending' : 'success');
+    return;
   }
-  if (student) detail+=` ${student.full_name} · ${student.roll_number}${student.bus_name?` · ${student.bus_name}`:''}${student.stop_name?` · ${student.stop_name}`:''}`;
-  const time=data.createdAt ? `Saved ${dateTime(data.createdAt)}` : 'Attempt saved';
-  showResult(title,`${detail} ${time}`,kind);
+
+  const student = data.student;
+  let title, detail, kind;
+  if (data.result === 'Eligible') {
+    title = 'ELIGIBLE TO BOARD (6-DIGIT STUDENT)';
+    detail = 'Transport fee is paid.';
+    kind = 'success';
+  } else if (data.result === 'Fee Pending') {
+    title = 'NOT ELIGIBLE — FEE PENDING (STUDENT)';
+    detail = `Pending amount: ₹${Number(student?.amount_due || student?.amountDue || 0).toLocaleString('en-IN')}.`;
+    kind = 'pending';
+  } else if (data.notOnRecord || !student) {
+    if (is8Digit || data.isStaff) {
+      title = `STAFF BARCODE NOT ON RECORD (${scannedVal})`;
+      detail = `Staff 8-digit barcode "${scannedVal}" scanned successfully, but no matching staff record was found. Attempt saved.`;
+    } else if (is6Digit || data.isStudent) {
+      title = `STUDENT ROLL NOT ON RECORD (${scannedVal})`;
+      detail = `Student 6-digit roll number "${scannedVal}" scanned successfully, but no matching student record was found. Attempt saved.`;
+    } else {
+      title = `NOT ON RECORD (${scannedVal || 'UNKNOWN'})`;
+      detail = `Barcode "${scannedVal || data.code || 'Code'}" scanned successfully, but no matching record was found. Attempt saved.`;
+    }
+    kind = 'unknown';
+  } else {
+    title = 'UNABLE TO VERIFY — MANUAL REVIEW REQUIRED';
+    detail = (is8Digit || scannedVal.toUpperCase().startsWith('STF')) ? 'No matching staff record was found. No charge was created.' : 'No matching student record was found.';
+    kind = 'unknown';
+  }
+
+  if (student) detail += ` Student: ${student.full_name || student.name} · Roll: ${student.roll_number || student.roll}${student.bus_name || student.bus ? ` · Bus: ${student.bus_name || student.bus}` : ''}${student.stop_name || student.stop ? ` · Stop: ${student.stop_name || student.stop}` : ''}`;
+  const time = data.createdAt ? `Saved ${dateTime(data.createdAt)}` : 'Attempt saved';
+  showResult(title, `${detail} ${time}`, kind);
 }
 function showCameraBanner(title, detail, kind) {
   const badge = byId('scan-badge');
@@ -421,12 +471,21 @@ function playScanBeep() {
 function extractValidId(raw) {
   if (!raw) return null;
   let s = String(raw).trim();
-  // Strip Code 39 asterisks e.g. *680377*
+  // Strip Code 39 asterisks e.g. *680377* or *80000001*
   s = s.replace(/^\*+|\*+$/g, '').trim();
+  // 6-digit student roll number barcode
   if (/^\d{6}$/.test(s)) return s;
+  // 8-digit staff ID barcode
+  if (/^\d{8}$/.test(s)) return s;
+  // Staff code with STF prefix
   if (/^STF\d{3,17}$/i.test(s)) return s.toUpperCase();
+  // Embedded 6-digit student roll number
   const mRoll = s.match(/\b(\d{6})\b/);
   if (mRoll) return mRoll[1];
+  // Embedded 8-digit staff barcode
+  const mStaff8 = s.match(/\b(\d{8})\b/);
+  if (mStaff8) return mStaff8[1];
+  // Embedded STF staff ID
   const mStf = s.match(/\b(STF\d{3,17})\b/i);
   if (mStf) return mStf[1].toUpperCase();
   // Return any barcode verbatim (EAN-13, UPC, Code 128, QR, Code 39, alphanumeric, product barcode)
@@ -726,7 +785,7 @@ async function refreshScans() {
 function drawScans() {
   const target=byId('scan-history'); if(!target)return;
   if (!state.scans.length) { target.innerHTML='<div class="empty">No verification attempts yet.</div>'; return; }
-  target.innerHTML=`<table><thead><tr><th>Time</th><th>ID</th><th>Passenger</th><th>Type</th><th>Result</th></tr></thead><tbody>${state.scans.map(scan=>`<tr><td>${escapeHtml(dateTime(scan.created_at))}</td><td>${escapeHtml(scan.roll_number||'—')}</td><td>${escapeHtml(scan.staff_name||scan.student_name||'Unknown ID')}</td><td>${escapeHtml(scan.scan_type||'student')}</td><td>${resultBadge(scan.result)}</td></tr>`).join('')}</tbody></table>`;
+  target.innerHTML=`<table><thead><tr><th>Time</th><th>Barcode / ID</th><th>Passenger</th><th>Type</th><th>Result</th></tr></thead><tbody>${state.scans.map(scan=>`<tr><td>${escapeHtml(dateTime(scan.created_at))}</td><td><b>${escapeHtml(scan.roll_number||'—')}</b></td><td>${escapeHtml(scan.staff_name||scan.student_name||'Not on record')}</td><td>${escapeHtml(scan.scan_type==='staff'?'Staff (8-digit)':scan.scan_type==='student'?'Student (6-digit)':scan.scan_type||'unknown')}</td><td>${resultBadge(scan.result)}</td></tr>`).join('')}</tbody></table>`;
 }
 
 async function renderAdmin() {
@@ -763,7 +822,7 @@ function drawAdminScans() {
   const target=byId('admin-scans'); if(!target)return;
   const rows=state.scans.filter(scan=>state.scanFilter==='all'||scan.result===state.scanFilter);
   if(!rows.length){target.innerHTML='<div class="empty">No matching verification attempts.</div>';return;}
-  target.innerHTML=`<table><thead><tr><th>Time</th><th>ID</th><th>Passenger</th><th>Type</th><th>Result</th></tr></thead><tbody>${rows.map(scan=>`<tr><td>${escapeHtml(dateTime(scan.created_at))}</td><td>${escapeHtml(scan.roll_number||'—')}</td><td>${escapeHtml(scan.staff_name||scan.student_name||'Unknown ID')}</td><td>${escapeHtml(scan.scan_type||'student')}</td><td>${resultBadge(scan.result)}</td></tr>`).join('')}</tbody></table>`;
+  target.innerHTML=`<table><thead><tr><th>Time</th><th>Barcode / ID</th><th>Passenger</th><th>Type</th><th>Result</th></tr></thead><tbody>${rows.map(scan=>`<tr><td>${escapeHtml(dateTime(scan.created_at))}</td><td><b>${escapeHtml(scan.roll_number||'—')}</b></td><td>${escapeHtml(scan.staff_name||scan.student_name||'Not on record')}</td><td>${escapeHtml(scan.scan_type==='staff'?'Staff (8-digit)':scan.scan_type==='student'?'Student (6-digit)':scan.scan_type||'unknown')}</td><td>${resultBadge(scan.result)}</td></tr>`).join('')}</tbody></table>`;
 }
 function resultBadge(result) { const kind=result==='Eligible'||result==='Paid'?'success':result==='Fee Pending'||result==='Pending'?'pending':'unknown';return `<span class="badge ${kind}">${escapeHtml(result)}</span>`; }
 
@@ -778,7 +837,7 @@ async function renderStudent() {
 
 async function renderAdminStaff() {
   workspace.innerHTML='<section class="card"><h2>Staff daily charges and balances</h2><p class="muted">Rate changes apply to future boardings; saved charges are preserved.</p><div id="admin-staff-table">Loading staff records…</div></section>';
-  try { const d=await api('/api/admin/staff'); const t=byId('admin-staff-table'); t.innerHTML=`<div class="table-wrap"><table><thead><tr><th>Staff</th><th>Department</th><th>Rate</th><th>Days</th><th>Charges</th><th>Paid</th><th>Balance</th><th>Set rate</th></tr></thead><tbody>${d.staff.map(s=>`<tr><td>${escapeHtml(s.staff_code)} · ${escapeHtml(s.full_name)}</td><td>${escapeHtml(s.department)}</td><td>₹${Number(s.daily_transport_rate).toFixed(2)}</td><td>${s.chargeable_days}</td><td>₹${Number(s.total_charges).toFixed(2)}</td><td>₹${Number(s.total_payments).toFixed(2)}</td><td>₹${Number(s.balance).toFixed(2)}</td><td><form class="rate-form" data-id="${s.id}"><input type="number" min="0" step="0.01" value="${s.daily_transport_rate}" required><button class="button secondary">Save</button></form></td></tr>`).join('')}</tbody></table></div>`;t.querySelectorAll('.rate-form').forEach(f=>f.addEventListener('submit',async e=>{e.preventDefault();try{await api(`/api/admin/staff/${f.dataset.id}/rate`,{method:'PATCH',body:JSON.stringify({dailyRate:Number(f.querySelector('input').value)})});renderAdminStaff();}catch(err){showMessage(err.message,'error');}}));}catch(e){workspace.innerHTML=`<section class="card inline-error">${escapeHtml(e.message)}</section>`;}
+  try { const d=await api('/api/admin/staff'); const t=byId('admin-staff-table'); t.innerHTML=`<div class="table-wrap"><table><thead><tr><th>Staff</th><th>Department</th><th>Rate</th><th>Days</th><th>Charges</th><th>Paid</th><th>Balance</th><th>Set rate</th></tr></thead><tbody>${d.staff.map(s=>`<tr><td>${escapeHtml(s.barcode ? `${s.barcode} (${s.staff_code})` : s.staff_code)} · ${escapeHtml(s.full_name)}</td><td>${escapeHtml(s.department)}</td><td>₹${Number(s.daily_transport_rate).toFixed(2)}</td><td>${s.chargeable_days}</td><td>₹${Number(s.total_charges).toFixed(2)}</td><td>₹${Number(s.total_payments).toFixed(2)}</td><td>₹${Number(s.balance).toFixed(2)}</td><td><form class="rate-form" data-id="${s.id}"><input type="number" min="0" step="0.01" value="${s.daily_transport_rate}" required><button class="button secondary">Save</button></form></td></tr>`).join('')}</tbody></table></div>`;t.querySelectorAll('.rate-form').forEach(f=>f.addEventListener('submit',async e=>{e.preventDefault();try{await api(`/api/admin/staff/${f.dataset.id}/rate`,{method:'PATCH',body:JSON.stringify({dailyRate:Number(f.querySelector('input').value)})});renderAdminStaff();}catch(err){showMessage(err.message,'error');}}));}catch(e){workspace.innerHTML=`<section class="card inline-error">${escapeHtml(e.message)}</section>`;}
 }
 async function renderStaffPortalData() {
   workspace.innerHTML='<section class="card">Loading your staff account…</section>';
