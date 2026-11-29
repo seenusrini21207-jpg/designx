@@ -113,6 +113,7 @@ function drawTabs() {
 
 function renderTab() {
   stopScanner(); hideMessage();
+  if (state.poll) { clearInterval(state.poll); state.poll = null; }
   if (state.tab==='announcements' && ['student','staff_passenger'].includes(state.user.role)) return renderAudienceAnnouncements();
   if (state.user.role==='student') return renderStudent();
   if (state.user.role==='staff_passenger') return renderStaffPortal();
@@ -311,7 +312,13 @@ function renderVerifier({admin=false, publicGuest=false}={}) {
     }
   });
 
-  if(!admin)refreshScans();
+  if (!admin) {
+    refreshScans();
+    if (state.poll) clearInterval(state.poll);
+    state.poll = setInterval(() => {
+      if (byId('scan-history')) refreshScans();
+    }, 5000);
+  }
 }
 
 async function submitVerification(event) {
@@ -394,6 +401,7 @@ function renderVerificationResult(data) {
 }
 
 let refreshTimer = null;
+let countdownInterval = null;
 
 function scheduleScannerRefresh(delayMs = 2000) {
   if (refreshTimer) clearTimeout(refreshTimer);
@@ -406,6 +414,10 @@ function refreshScanner() {
   if (refreshTimer) {
     clearTimeout(refreshTimer);
     refreshTimer = null;
+  }
+  if (countdownInterval) {
+    clearInterval(countdownInterval);
+    countdownInterval = null;
   }
 
   // 1. Reset scan lockout state so next QR code can scan immediately
@@ -465,18 +477,42 @@ function showCameraBanner(title, detail, kind) {
 function showResult(title, detail, kind) {
   const box = byId('verify-result');
   box.style.opacity = '1';
+  if (countdownInterval) clearInterval(countdownInterval);
+
+  let secondsLeft = 2;
+  const accentColor = kind === 'success' ? '#16a34a' : kind === 'pending' ? '#ca8a04' : '#dc2626';
   box.innerHTML = `<div class="result ${kind}">
     <strong>${escapeHtml(title)}</strong>
     <span>${escapeHtml(detail)}</span>
     <div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px;gap:8px;flex-wrap:wrap;">
-      <span class="auto-scan-badge">🟢 Auto-refreshing in 2s · Ready for next passenger</span>
+      <span class="auto-scan-badge" id="auto-refresh-countdown">🔄 Auto-refreshing in ${secondsLeft}s · Ready for next passenger</span>
       <button type="button" class="text-button" id="scan-refresh-now" style="font-weight:700;">🔄 Refresh Scanner Now</button>
+    </div>
+    <div style="height:3.5px;background:rgba(0,0,0,0.08);border-radius:2px;overflow:hidden;margin-top:6px;">
+      <div id="refresh-progress-bar" style="height:100%;background:${accentColor};width:100%;transition:width 2000ms linear;"></div>
     </div>
   </div>`;
 
   showCameraBanner(title, detail, kind);
 
+  requestAnimationFrame(() => {
+    const bar = byId('refresh-progress-bar');
+    if (bar) bar.style.width = '0%';
+  });
+
+  countdownInterval = setInterval(() => {
+    secondsLeft--;
+    const el = byId('auto-refresh-countdown');
+    if (el && secondsLeft > 0) {
+      el.textContent = `🔄 Auto-refreshing in ${secondsLeft}s · Ready for next passenger`;
+    } else {
+      clearInterval(countdownInterval);
+      countdownInterval = null;
+    }
+  }, 1000);
+
   byId('scan-refresh-now')?.addEventListener('click', () => {
+    if (countdownInterval) { clearInterval(countdownInterval); countdownInterval = null; }
     refreshScanner();
   });
 }
