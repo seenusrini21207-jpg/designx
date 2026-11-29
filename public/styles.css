@@ -119,6 +119,21 @@ body {
   border-color: rgba(52, 211, 153, 0.4);
   box-shadow: 0 0 12px rgba(16, 185, 129, 0.2);
 }
+.pill.pill-approved {
+  background: rgba(16, 185, 129, 0.15) !important;
+  color: #34d399 !important;
+  border-color: rgba(52, 211, 153, 0.4) !important;
+}
+.pill.pill-pending {
+  background: rgba(245, 158, 11, 0.15) !important;
+  color: #fbbf24 !important;
+  border-color: rgba(245, 158, 11, 0.4) !important;
+}
+.pill.pill-rejected {
+  background: rgba(239, 68, 68, 0.15) !important;
+  color: #f87171 !important;
+  border-color: rgba(239, 68, 68, 0.4) !important;
+}
 .signed-in {
   font-size: 12px;
   color: var(--text-muted);

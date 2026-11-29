@@ -55,7 +55,7 @@ class InMemoryDB {
     this.scanIdSeq = (this.data.scan_records.length || 0) + 1;
     this.paymentIdSeq = (this.data.payments.length || 0) + 1;
     this.staffPaymentIdSeq = (this.data.staff_payments.length || 0) + 1;
-    this.reqIdSeq = 1;
+    this.reqIdSeq = (this.data.registration_requests.reduce((max, r) => Math.max(max, r.id || 0), 0) || 0) + 1;
   }
 
   async query(sql, params = []) {
@@ -232,16 +232,31 @@ class InMemoryDB {
     }
 
     // 12. Routes
+    if (upper.includes('FROM ROUTES') && (upper.includes('WHERE ID=') || upper.includes('WHERE R.ID='))) {
+      const targetId = Number(params[0]);
+      const rt = this.data.routes.find(r => Number(r.id) === targetId);
+      return [rt ? [rt] : [], []];
+    }
     if (upper.includes('FROM ROUTES')) {
       return [this.data.routes, []];
     }
 
     // 13. Buses
+    if (upper.includes('FROM BUSES') && (upper.includes('WHERE ID=') || upper.includes('WHERE B.ID='))) {
+      const targetId = Number(params[0]);
+      const b = this.data.buses.find(bus => Number(bus.id) === targetId);
+      return [b ? [b] : [], []];
+    }
     if (upper.includes('FROM BUSES')) {
       return [this.data.buses, []];
     }
 
     // 14. Stops
+    if (upper.includes('FROM STOPS') && (upper.includes('WHERE ID=') || upper.includes('WHERE ST.ID='))) {
+      const targetId = Number(params[0]);
+      const st = this.data.stops.find(s => Number(s.id) === targetId);
+      return [st ? [st] : [], []];
+    }
     if (upper.includes('FROM STOPS')) {
       return [this.data.stops, []];
     }
@@ -264,11 +279,59 @@ class InMemoryDB {
       return [recent, []];
     }
 
-    // 15b. Student query by exact ID
+    // 15b. Student registration duplicate / existing check
+    if (upper.includes('FROM STUDENTS') && upper.includes('ROLL_NUMBER=? OR FULL_NAME LIKE ?')) {
+      const roll = String(params[0] || '').trim();
+      const nameSearch = String(params[1] || '').replace(/%/g, '').toLowerCase().trim();
+      const matches = this.data.students.filter(s =>
+        (roll && String(s.roll_number) === roll) ||
+        (nameSearch && String(s.full_name).toLowerCase().includes(nameSearch))
+      ).slice(0, 5).map(s => ({
+        id: s.roll_number,
+        full_name: s.full_name,
+        department: s.department,
+        details: `Year ${s.year_of_study || 1}`
+      }));
+      return [matches, []];
+    }
+
+    // 15c. Student query by roll number
+    if (upper.includes('FROM STUDENTS') && upper.includes('ROLL_NUMBER=?')) {
+      const roll = String(params[0] || '').trim();
+      const st = this.data.students.find(s => String(s.roll_number) === roll);
+      return [st ? [st] : [], []];
+    }
+
+    // 15d. Student query by exact ID
     if (upper.includes('FROM STUDENTS') && (upper.includes('WHERE S.ID=') || upper.includes('WHERE ID='))) {
       const sid = Number(params[0]);
       const st = this.data.students.find(s => Number(s.id) === sid);
       return [st ? [{ ...st, bus_name: 'Demo Bus 1', stop_name: 'Library Gate', route_name: 'North Campus' }] : [], []];
+    }
+
+    // 15e. INSERT INTO students
+    if (upper.startsWith('INSERT INTO STUDENTS')) {
+      const newId = (this.data.students.reduce((max, s) => Math.max(max, s.id || 0), 0) || 0) + 1;
+      const avgFee = this.data.students.length
+        ? Math.round(this.data.students.reduce((sum, s) => sum + (Number(s.annual_fee) || 0), 0) / this.data.students.length)
+        : 12000;
+      const newStudent = {
+        id: newId,
+        roll_number: String(params[0]),
+        full_name: String(params[1]),
+        department: String(params[2]),
+        year_of_study: Number(params[3]),
+        bus_id: Number(params[4]),
+        stop_id: Number(params[5]),
+        fee_status: avgFee === 0 ? 'Paid' : 'Pending',
+        amount_due: avgFee,
+        annual_fee: avgFee,
+        amount_paid: 0,
+        phone: String(params[6] || ''),
+        address: String(params[7] || '')
+      };
+      this.data.students.push(newStudent);
+      return [{ insertId: newId, affectedRows: 1 }, []];
     }
 
     // 16. Admin students list
@@ -286,7 +349,57 @@ class InMemoryDB {
       return [filtered, []];
     }
 
-    // 17. Admin staff list
+    // 17. Staff registration duplicate / existing check
+    if (upper.includes('FROM STAFF') && upper.includes('STAFF_CODE=? OR BARCODE=? OR FULL_NAME LIKE ?')) {
+      const code = String(params[0] || '').trim();
+      const barcode = String(params[1] || '').trim();
+      const nameSearch = String(params[2] || '').replace(/%/g, '').toLowerCase().trim();
+      const matches = this.data.staff.filter(s =>
+        (code && String(s.staff_code) === code) ||
+        (barcode && String(s.barcode) === barcode) ||
+        (nameSearch && String(s.full_name).toLowerCase().includes(nameSearch))
+      ).slice(0, 5).map(s => ({
+        id: s.staff_code,
+        full_name: s.full_name,
+        department: s.department,
+        details: `₹${s.daily_transport_rate}/day`
+      }));
+      return [matches, []];
+    }
+
+    // 17b. Staff query by code or barcode
+    if (upper.includes('FROM STAFF') && (upper.includes('STAFF_CODE=? OR BARCODE=?') || upper.includes('STAFF_CODE=?'))) {
+      const code = String(params[0] || '').trim();
+      const barcode = String(params[1] || code).trim();
+      const st = this.data.staff.find(s => String(s.staff_code) === code || (s.barcode && String(s.barcode) === barcode));
+      return [st ? [st] : [], []];
+    }
+
+    // 17c. INSERT INTO staff
+    if (upper.startsWith('INSERT INTO STAFF')) {
+      const newId = (this.data.staff.reduce((max, s) => Math.max(max, s.id || 0), 0) || 0) + 1;
+      const avgRate = this.data.staff.length
+        ? Math.round(this.data.staff.reduce((sum, s) => sum + (Number(s.daily_transport_rate) || 0), 0) / this.data.staff.length)
+        : 30;
+      const code = String(params[0]);
+      const is8Digit = /^\d{8}$/.test(code);
+      const newStaff = {
+        id: newId,
+        staff_code: code,
+        barcode: params[1] ? String(params[1]) : (is8Digit ? code : `80000${String(newId).padStart(3, '0')}`),
+        full_name: String(params[2]),
+        department: String(params[3]),
+        daily_transport_rate: avgRate,
+        phone: String(params[4] || ''),
+        address: String(params[5] || ''),
+        bus_id: Number(params[6]),
+        stop_id: Number(params[7])
+      };
+      this.data.staff.push(newStaff);
+      return [{ insertId: newId, affectedRows: 1 }, []];
+    }
+
+    // 17d. Admin staff list
     if (upper.includes('FROM STAFF ST LEFT JOIN')) {
       const search = String(params[0] || '').replace(/%/g, '').toLowerCase();
       const filtered = this.data.staff.filter(st => 
@@ -303,11 +416,54 @@ class InMemoryDB {
       return [filtered, []];
     }
 
-    // 18. Student queries by ID (with or without alias S, with or without FOR UPDATE)
-    if (upper.includes('FROM STUDENTS') && (upper.includes('WHERE S.ID=') || upper.includes('WHERE ID='))) {
+    // 17e. Staff query by ID
+    if (upper.includes('FROM STAFF ST') && upper.includes('WHERE ST.ID=')) {
       const sid = Number(params[0]);
-      const st = this.data.students.find(s => Number(s.id) === sid) || this.data.students[0];
+      const st = this.data.staff.find(s => s.id === sid) || this.data.staff[0];
       return [st ? [{ ...st, bus_name: 'Demo Bus 1', stop_name: 'Library Gate', route_name: 'North Campus' }] : [], []];
+    }
+
+    // 18. Users queries and inserts
+    if (upper.includes('FROM USERS WHERE USERNAME=?')) {
+      const u = String(params[0] || '').trim();
+      const user = this.data.users.find(usr => usr.username === u);
+      return [user ? [user] : [], []];
+    }
+
+    if (upper.startsWith('INSERT INTO USERS')) {
+      const newId = (this.data.users.reduce((max, u) => Math.max(max, u.id || 0), 0) || 0) + 1;
+      const isStudent = upper.includes('STUDENT_ID') || upper.includes("'STUDENT'");
+      const username = String(params[0]);
+      const hash = String(params[1]);
+      let role = isStudent ? 'student' : 'staff_passenger';
+      let targetId = null;
+      if (params.length === 3) {
+        targetId = Number(params[2]);
+      } else if (params.length >= 4) {
+        role = String(params[2]);
+        targetId = Number(params[3]);
+      }
+      const newUser = {
+        id: newId,
+        username,
+        password_hash: hash,
+        role,
+        student_id: isStudent ? targetId : null,
+        staff_id: !isStudent ? targetId : null,
+        created_at: new Date().toISOString()
+      };
+      this.data.users.push(newUser);
+      return [{ insertId: newId, affectedRows: 1 }, []];
+    }
+
+    if (upper.startsWith('UPDATE USERS SET')) {
+      const targetId = Number(params[params.length - 1]);
+      const user = this.data.users.find(u => u.id === targetId);
+      if (user) {
+        user.password_hash = params[0];
+        if (params[1]) user.student_id = Number(params[1]);
+      }
+      return [{ affectedRows: 1 }, []];
     }
 
     // 18b. UPDATE students SET amount_paid=?,amount_due=?,fee_status=? WHERE id=?
@@ -323,12 +479,6 @@ class InMemoryDB {
         st.fee_status = status;
       }
       return [{ affectedRows: 1 }, []];
-    }
-
-    if (upper.includes('FROM STAFF ST') && upper.includes('WHERE ST.ID=')) {
-      const sid = Number(params[0]);
-      const st = this.data.staff.find(s => s.id === sid) || this.data.staff[0];
-      return [st ? [{ ...st, bus_name: 'Demo Bus 1', stop_name: 'Library Gate', route_name: 'North Campus' }] : [], []];
     }
 
     // 19. Payments handlers
@@ -405,7 +555,7 @@ class InMemoryDB {
     // 20. Registration requests
     if (upper.startsWith('INSERT INTO REGISTRATION_REQUESTS')) {
       const reqId = this.reqIdSeq++;
-      this.data.registration_requests.unshift({
+      const newReq = {
         id: reqId,
         role: params[0],
         username: params[1],
@@ -417,12 +567,83 @@ class InMemoryDB {
         year_of_study: params[7],
         preferred_route_id: params[8],
         status: 'Pending',
+        rejection_reason: null,
+        reviewed_by: null,
+        reviewed_at: null,
         created_at: new Date().toISOString()
-      });
+      };
+      this.data.registration_requests.unshift(newReq);
       return [{ insertId: reqId, affectedRows: 1 }, []];
     }
+
+    if (upper.startsWith('UPDATE REGISTRATION_REQUESTS')) {
+      if (upper.includes("STATUS='APPROVED'")) {
+        const reviewedBy = Number(params[0]);
+        const reqId = Number(params[1]);
+        const r = this.data.registration_requests.find(x => x.id === reqId);
+        if (r) {
+          r.status = 'Approved';
+          r.rejection_reason = null;
+          r.reviewed_by = reviewedBy;
+          r.reviewed_at = new Date().toISOString();
+        }
+        return [{ affectedRows: r ? 1 : 0 }, []];
+      }
+      if (upper.includes("STATUS='REJECTED'")) {
+        const reason = String(params[0] || '');
+        const reviewedBy = Number(params[1]);
+        const reqId = Number(params[2]);
+        const r = this.data.registration_requests.find(x => x.id === reqId);
+        if (r) {
+          r.status = 'Rejected';
+          r.rejection_reason = reason;
+          r.reviewed_by = reviewedBy;
+          r.reviewed_at = new Date().toISOString();
+        }
+        return [{ affectedRows: r ? 1 : 0 }, []];
+      }
+      return [{ affectedRows: 1 }, []];
+    }
+
+    if (upper.includes('FROM REGISTRATION_REQUESTS') && (upper.includes('WHERE ID=') || upper.includes('WHERE RR.ID='))) {
+      const targetId = Number(params[0]);
+      const r = this.data.registration_requests.find(x => x.id === targetId);
+      return [r ? [r] : [], []];
+    }
+
+    if (upper.includes('FROM REGISTRATION_REQUESTS') && upper.includes('WHERE USERNAME=?')) {
+      const u = String(params[0]).trim();
+      const matches = this.data.registration_requests.filter(x => x.username === u).sort((a,b) => b.id - a.id);
+      return [matches.length ? [matches[0]] : [], []];
+    }
+
+    if (upper.includes('FROM REGISTRATION_REQUESTS') && upper.includes('STATUS IN')) {
+      const u = String(params[0]).trim();
+      const matches = this.data.registration_requests.filter(x => x.username === u && ['Pending', 'Approved'].includes(x.status));
+      return [matches.map(m => ({ id: m.id })), []];
+    }
+
     if (upper.includes('FROM REGISTRATION_REQUESTS')) {
-      return [this.data.registration_requests, []];
+      const search = params && params[0] ? String(params[0]).replace(/%/g, '').toLowerCase().trim() : '';
+      const statusFilter = params && params[2] ? String(params[2]) : 'all';
+      const roleFilter = params && params[4] ? String(params[4]) : 'all';
+      const filtered = this.data.registration_requests.filter(r => {
+        if (statusFilter && statusFilter !== 'all' && r.status !== statusFilter) return false;
+        if (roleFilter && roleFilter !== 'all' && r.role !== roleFilter) return false;
+        if (search) {
+          const u = String(r.username || '').toLowerCase();
+          const n = String(r.full_name || '').toLowerCase();
+          if (!u.includes(search) && !n.includes(search)) return false;
+        }
+        return true;
+      }).map(r => {
+        const route = this.data.routes.find(rt => Number(rt.id) === Number(r.preferred_route_id));
+        return {
+          ...r,
+          route_name: route ? route.route_name : null
+        };
+      });
+      return [filtered, []];
     }
 
     // 21. Default fallback

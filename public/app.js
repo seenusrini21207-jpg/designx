@@ -1176,7 +1176,126 @@ async function renderStaffPortalData() {
 }
 function renderStaffPortal() { return renderStaffPortalData(); }
 function historyTable(title,rows){return `<section class="card data-card"><h2>${title}</h2>${rows.length?`<div class="table-wrap"><table><thead><tr><th>Date</th><th>Amount</th><th>Reference / detail</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${escapeHtml(dateTime(x.date))}</td><td>₹${Number(x.amount).toFixed(2)}</td><td>${escapeHtml(x.reference||'—')}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">No saved records.</div>'}</section>`;}
-async function renderRegistrationRequests(){workspace.innerHTML='<section class="card data-card"><div class="section-head"><div><div class="eyebrow">ADMIN</div><h2>Registration requests</h2></div></div><div class="filters"><label>Search name or ID<input id="request-search" placeholder="Name, roll number or staff ID"></label><label>Status<select id="request-status"><option value="all">All requests</option><option>Pending</option><option>Approved</option><option>Rejected</option></select></label><label>Role<select id="request-role"><option value="all">All roles</option><option value="student">Student</option><option value="staff_passenger">Staff</option></select></label></div><div id="request-list">Loading…</div></section>';const load=async()=>{const target=byId('request-list');try{const d=await api(`/api/admin/registration-requests?search=${encodeURIComponent(byId('request-search').value)}&status=${encodeURIComponent(byId('request-status').value)}&role=${encodeURIComponent(byId('request-role').value)}`);target.innerHTML=d.requests.length?d.requests.map(r=>`<article class="request-card"><div class="section-head"><div><b>${escapeHtml(r.full_name)}</b><div class="muted">${escapeHtml(r.role==='student'?'Student':'Staff')} · ${escapeHtml(r.username)} · ${escapeHtml(r.department)}${r.year_of_study?` · Year ${r.year_of_study}`:''}</div></div><span class="pill">${escapeHtml(r.status)}</span></div><p>${escapeHtml(r.phone)} · ${escapeHtml(r.address)} · Preferred route: ${escapeHtml(r.route_name||'—')}</p><p class="muted">Existing transport records: ${r.existing_records?.length?r.existing_records.map(x=>`${escapeHtml(x.id)} · ${escapeHtml(x.full_name)} · ${escapeHtml(x.department)}`).join('; '):'No matching existing record.'}</p>${r.status==='Pending'?`<form class="decision-form" data-id="${r.id}"><label>Bus<select name="busId" required><option value="">Assign bus</option>${d.buses.map(x=>`<option value="${x.id}">${escapeHtml(x.bus_name)} · ${escapeHtml(x.registration_no)}</option>`).join('')}</select></label><label>Stop on preferred route<select name="stopId" required><option value="">Assign stop</option>${d.stops.filter(x=>Number(x.route_id)===Number(r.preferred_route_id)).map(x=>`<option value="${x.id}">${escapeHtml(x.stop_name)}</option>`).join('')}</select></label><button class="button primary" name="action" value="approve">Approve</button><label>Rejection reason<input name="reason" maxlength="500" placeholder="Required to reject"></label><button class="button secondary" name="action" value="reject">Reject</button></form>`:r.rejection_reason?`<p class="error-text">Reason: ${escapeHtml(r.rejection_reason)}</p>`:''}</article>`).join(''):'<div class="empty">No matching requests.</div>';target.querySelectorAll('.decision-form').forEach(f=>f.addEventListener('submit',async e=>{e.preventDefault();const action=e.submitter.value,fd=new FormData(f);try{await api(`/api/admin/registration-requests/${f.dataset.id}/decision`,{method:'POST',body:JSON.stringify({status:action==='approve'?'Approved':'Rejected',busId:Number(fd.get('busId')),stopId:Number(fd.get('stopId')),reason:fd.get('reason')})});showMessage(`Request ${action==='approve'?'approved':'rejected'}.`,'success');load();}catch(err){showMessage(err.message,'error');}}));}catch(e){target.innerHTML=`<p class="inline-error">${escapeHtml(e.message)}</p>`;}};byId('request-search').addEventListener('input',()=>{clearTimeout(state.searchTimer);state.searchTimer=setTimeout(load,250);});byId('request-status').addEventListener('change',load);byId('request-role').addEventListener('change',load);load();}
+async function renderRegistrationRequests() {
+  workspace.innerHTML = '<section class="card data-card"><div class="section-head"><div><div class="eyebrow">ADMIN</div><h2>Registration requests</h2></div></div><div class="filters"><label>Search name or ID<input id="request-search" placeholder="Name, roll number or staff ID"></label><label>Status<select id="request-status"><option value="all">All requests</option><option>Pending</option><option>Approved</option><option>Rejected</option></select></label><label>Role<select id="request-role"><option value="all">All roles</option><option value="student">Student</option><option value="staff_passenger">Staff</option></select></label></div><div id="request-list">Loading…</div></section>';
+  const load = async () => {
+    const target = byId('request-list');
+    try {
+      const d = await api(`/api/admin/registration-requests?search=${encodeURIComponent(byId('request-search').value)}&status=${encodeURIComponent(byId('request-status').value)}&role=${encodeURIComponent(byId('request-role').value)}`);
+      target.innerHTML = d.requests.length ? d.requests.map(r => {
+        const matchingStops = (d.stops || []).filter(x => Number(x.route_id) === Number(r.preferred_route_id));
+        const stopOptions = matchingStops.length ? matchingStops : (d.stops || []);
+        const prefRoute = (d.routes || []).find(rt => Number(rt.id) === Number(r.preferred_route_id));
+        const prefRouteName = r.route_name || (prefRoute ? prefRoute.route_name : ('Route #' + r.preferred_route_id));
+
+        return `<article class="request-card" id="req-card-${r.id}">
+          <div class="section-head">
+            <div>
+              <b>${escapeHtml(r.full_name)}</b>
+              <div class="muted">${escapeHtml(r.role === 'student' ? 'Student' : 'Staff')} · ${escapeHtml(r.username)} · ${escapeHtml(r.department)}${r.year_of_study ? ` · Year ${r.year_of_study}` : ''}</div>
+            </div>
+            <span class="pill pill-${escapeHtml(String(r.status).toLowerCase())}">${escapeHtml(r.status)}</span>
+          </div>
+          <p>📞 ${escapeHtml(r.phone)} · 📍 ${escapeHtml(r.address)} · Preferred route: <b>${escapeHtml(prefRouteName)}</b></p>
+          <p class="muted">Existing transport records: ${r.existing_records?.length ? r.existing_records.map(x => `${escapeHtml(x.id)} · ${escapeHtml(x.full_name)} · ${escapeHtml(x.department)}`).join('; ') : 'No matching existing record.'}</p>
+          ${r.status === 'Pending' ? `
+            <div class="decision-form" data-id="${r.id}">
+              <label>Bus
+                <select name="busId" id="bus-select-${r.id}">
+                  <option value="">Assign bus</option>
+                  ${(d.buses || []).map(x => `<option value="${x.id}">${escapeHtml(x.bus_name)} · ${escapeHtml(x.registration_no)}</option>`).join('')}
+                </select>
+              </label>
+              <label>Stop on preferred route
+                <select name="stopId" id="stop-select-${r.id}">
+                  <option value="">Assign stop</option>
+                  ${stopOptions.map(x => `<option value="${x.id}">${escapeHtml(x.stop_name)}${matchingStops.length ? '' : ' (' + ((d.routes || []).find(rt => rt.id === x.route_id)?.route_name || 'Route ' + x.route_id) + ')'}</option>`).join('')}
+                </select>
+              </label>
+              <button type="button" class="button primary btn-approve" data-id="${r.id}">Approve</button>
+              <label>Rejection reason
+                <input name="reason" id="reject-reason-${r.id}" maxlength="500" placeholder="Required to reject">
+              </label>
+              <button type="button" class="button secondary btn-reject" data-id="${r.id}">Reject</button>
+            </div>` : r.rejection_reason ? `<p class="error-text">Reason: ${escapeHtml(r.rejection_reason)}</p>` : ''}
+        </article>`;
+      }).join('') : '<div class="empty">No matching requests.</div>';
+
+      // Approve handlers
+      target.querySelectorAll('.btn-approve').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const id = btn.dataset.id;
+          const busSelect = byId(`bus-select-${id}`);
+          const stopSelect = byId(`stop-select-${id}`);
+          const busId = Number(busSelect?.value);
+          const stopId = Number(stopSelect?.value);
+          if (!busId) {
+            showMessage('Please assign a bus before approving.', 'error');
+            busSelect?.focus();
+            return;
+          }
+          if (!stopId) {
+            showMessage('Please assign a stop before approving.', 'error');
+            stopSelect?.focus();
+            return;
+          }
+          btn.disabled = true;
+          btn.textContent = 'Approving…';
+          try {
+            await api(`/api/admin/registration-requests/${id}/decision`, {
+              method: 'POST',
+              body: JSON.stringify({ status: 'Approved', busId, stopId })
+            });
+            showMessage('Registration request approved successfully! Passenger account created.', 'success');
+            load();
+          } catch (err) {
+            showMessage(err.message, 'error');
+            btn.disabled = false;
+            btn.textContent = 'Approve';
+          }
+        });
+      });
+
+      // Reject handlers
+      target.querySelectorAll('.btn-reject').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const id = btn.dataset.id;
+          const reasonInput = byId(`reject-reason-${id}`);
+          const reason = String(reasonInput?.value || '').trim();
+          if (!reason) {
+            showMessage('Please enter a rejection reason before rejecting.', 'error');
+            reasonInput?.focus();
+            return;
+          }
+          btn.disabled = true;
+          btn.textContent = 'Rejecting…';
+          try {
+            await api(`/api/admin/registration-requests/${id}/decision`, {
+              method: 'POST',
+              body: JSON.stringify({ status: 'Rejected', reason })
+            });
+            showMessage('Registration request rejected.', 'success');
+            load();
+          } catch (err) {
+            showMessage(err.message, 'error');
+            btn.disabled = false;
+            btn.textContent = 'Reject';
+          }
+        });
+      });
+    } catch (e) {
+      target.innerHTML = `<p class="inline-error">${escapeHtml(e.message)}</p>`;
+    }
+  };
+
+  byId('request-search').addEventListener('input', () => {
+    clearTimeout(state.searchTimer);
+    state.searchTimer = setTimeout(load, 250);
+  });
+  byId('request-status').addEventListener('change', load);
+  byId('request-role').addEventListener('change', load);
+  load();
+}
 async function renderStudentData() {
   workspace.innerHTML='<section class="card">Loading your annual fee account…</section>';
   try {const d=await api('/api/student/me'),s=d.student,due=Number(s.amount_due||0);workspace.innerHTML=`<section class="student-hero card"><div class="eyebrow">ANNUAL TRANSPORT FEE</div><h2>${escapeHtml(s.full_name)}</h2><section class="academic-details"><h3>Academic information</h3><div class="student-details"><div><span>Roll number</span><b>${escapeHtml(s.roll_number)}</b></div><div><span>Department</span><b>${escapeHtml(s.department)}</b></div><div><span>Year of study</span><b>${escapeHtml(s.year_of_study)}</b></div></div></section><div class="student-details"><div><span>Annual fee</span><b>₹${Number(s.annual_fee).toLocaleString('en-IN',{minimumFractionDigits:2})}</b></div><div><span>Paid</span><b>₹${Number(s.amount_paid).toLocaleString('en-IN',{minimumFractionDigits:2})}</b></div><div><span>Outstanding</span><b>₹${due.toLocaleString('en-IN',{minimumFractionDigits:2})}</b></div><div><span>Status</span><b>${escapeHtml(s.fee_status)}</b></div></div><form id="student-payment" class="payment-form"><label>Simulated payment (up to ₹${due.toFixed(2)})<input name="amount" type="number" min="0.01" max="${due}" step="0.01" required ${due<=0?'disabled':''}></label><button class="button primary" ${due<=0?'disabled':''}>Make simulated payment</button><small>Demonstration only. No real money is transferred.</small></form></section>${historyTable('Payment history',d.payments.map(x=>({date:x.created_at,amount:x.amount,reference:`${x.reference} · ${x.status}`})))}`;
