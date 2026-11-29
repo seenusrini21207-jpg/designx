@@ -1,15 +1,27 @@
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 
-let seedData = null;
-try {
-  const seedFile = path.join(__dirname, 'seed-data.json');
-  if (fs.existsSync(seedFile)) {
-    seedData = JSON.parse(fs.readFileSync(seedFile, 'utf8'));
+const STATE_FILE = path.join(os.tmpdir(), 'college-bus-state.json');
+
+function loadInitialData() {
+  if (STATE_FILE && fs.existsSync(STATE_FILE)) {
+    try {
+      return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
+    } catch (_) {}
   }
-} catch (e) {
-  console.warn('Could not load seed-data.json:', e.message);
+  try {
+    const seedFile = path.join(__dirname, 'seed-data.json');
+    if (fs.existsSync(seedFile)) {
+      return JSON.parse(fs.readFileSync(seedFile, 'utf8'));
+    }
+  } catch (e) {
+    console.warn('Could not load seed-data.json:', e.message);
+  }
+  return null;
 }
+
+let seedData = loadInitialData();
 
 // Fallback minimal seed if file is missing
 if (!seedData) {
@@ -58,11 +70,31 @@ class InMemoryDB {
     this.reqIdSeq = (this.data.registration_requests.reduce((max, r) => Math.max(max, r.id || 0), 0) || 0) + 1;
   }
 
+  reload() {
+    if (STATE_FILE && fs.existsSync(STATE_FILE)) {
+      try {
+        const reloaded = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
+        if (reloaded && typeof reloaded === 'object') {
+          this.data = reloaded;
+        }
+      } catch (_) {}
+    }
+  }
+
+  save() {
+    if (STATE_FILE) {
+      try {
+        fs.writeFileSync(STATE_FILE, JSON.stringify(this.data));
+      } catch (_) {}
+    }
+  }
+
   async query(sql, params = []) {
     return this.execute(sql, params);
   }
 
   async execute(sql, params = []) {
+    this.reload();
     const s = String(sql || '').trim();
     const upper = s.toUpperCase();
 
@@ -164,6 +196,7 @@ class InMemoryDB {
         created_at: now
       };
       this.data.scan_records.unshift(record);
+      this.save();
       return [{ insertId: newId, affectedRows: 1 }, []];
     }
 
@@ -189,6 +222,7 @@ class InMemoryDB {
         created_at: new Date().toISOString()
       };
       this.data.staff_boarding_charges.push(newCharge);
+      this.save();
       return [{ insertId: newChargeId, affectedRows: 1 }, []];
     }
 
@@ -331,6 +365,7 @@ class InMemoryDB {
         address: String(params[7] || '')
       };
       this.data.students.push(newStudent);
+      this.save();
       return [{ insertId: newId, affectedRows: 1 }, []];
     }
 
@@ -396,6 +431,7 @@ class InMemoryDB {
         stop_id: Number(params[7])
       };
       this.data.staff.push(newStaff);
+      this.save();
       return [{ insertId: newId, affectedRows: 1 }, []];
     }
 
@@ -453,6 +489,7 @@ class InMemoryDB {
         created_at: new Date().toISOString()
       };
       this.data.users.push(newUser);
+      this.save();
       return [{ insertId: newId, affectedRows: 1 }, []];
     }
 
@@ -463,6 +500,7 @@ class InMemoryDB {
         user.password_hash = params[0];
         if (params[1]) user.student_id = Number(params[1]);
       }
+      this.save();
       return [{ affectedRows: 1 }, []];
     }
 
@@ -478,6 +516,7 @@ class InMemoryDB {
         st.amount_due = due;
         st.fee_status = status;
       }
+      this.save();
       return [{ affectedRows: 1 }, []];
     }
 
@@ -495,6 +534,7 @@ class InMemoryDB {
         created_at: new Date().toISOString()
       };
       this.data.payments.unshift(newPay);
+      this.save();
       return [{ insertId: pid, affectedRows: 1 }, []];
     }
 
@@ -529,6 +569,7 @@ class InMemoryDB {
         created_at: new Date().toISOString()
       };
       this.data.staff_payments.unshift(newPay);
+      this.save();
       return [{ insertId: pid, affectedRows: 1 }, []];
     }
 
@@ -573,6 +614,7 @@ class InMemoryDB {
         created_at: new Date().toISOString()
       };
       this.data.registration_requests.unshift(newReq);
+      this.save();
       return [{ insertId: reqId, affectedRows: 1 }, []];
     }
 
@@ -587,6 +629,7 @@ class InMemoryDB {
           r.reviewed_by = reviewedBy;
           r.reviewed_at = new Date().toISOString();
         }
+        this.save();
         return [{ affectedRows: r ? 1 : 0 }, []];
       }
       if (upper.includes("STATUS='REJECTED'")) {
@@ -600,8 +643,10 @@ class InMemoryDB {
           r.reviewed_by = reviewedBy;
           r.reviewed_at = new Date().toISOString();
         }
+        this.save();
         return [{ affectedRows: r ? 1 : 0 }, []];
       }
+      this.save();
       return [{ affectedRows: 1 }, []];
     }
 
