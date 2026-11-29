@@ -38,8 +38,8 @@ byId('login-form').addEventListener('submit', async event => {
   } catch (err) { error.textContent=err.message; }
   finally { button.disabled=false; button.innerHTML='Sign in <span aria-hidden="true">→</span>'; }
 });
-byId('show-registration').addEventListener('click',()=>{byId('login-form').classList.add('hidden');byId('registration-form').classList.remove('hidden');byId('status-form').classList.add('hidden');loadRegistrationRoutes();});
-byId('show-login').addEventListener('click',()=>{byId('registration-form').classList.add('hidden');byId('status-form').classList.remove('hidden');byId('login-form').classList.remove('hidden');});
+byId('show-registration').addEventListener('click',()=>{byId('login-form').classList.add('hidden');byId('registration-form').classList.remove('hidden');byId('status-form').classList.add('hidden');loadRegistrationRoutes();setTimeout(initPasswordToggles,30);});
+byId('show-login').addEventListener('click',()=>{byId('registration-form').classList.add('hidden');byId('status-form').classList.remove('hidden');byId('login-form').classList.remove('hidden');setTimeout(initPasswordToggles,30);});
 byId('registration-form').elements.role.addEventListener('change',e=>{
   const student=e.target.value==='student';
   byId('registration-id-label').firstChild.textContent=student?'Student roll number (6 digits)':'Staff ID / Barcode (8 digits)';
@@ -69,7 +69,37 @@ byId('registration-form').addEventListener('submit',async e=>{
 });
 byId('status-form').addEventListener('submit',async e=>{e.preventDefault();const target=byId('status-result');target.textContent='';try{const d=await api(`/api/registration/status/${encodeURIComponent(e.currentTarget.elements.username.value)}`),r=d.request;target.textContent=`${r.status}${r.rejection_reason?`: ${r.rejection_reason}`:''}`;target.className=r.status==='Approved'?'success-text':r.status==='Rejected'?'error-text':'muted';}catch(err){target.textContent=err.message;target.className='error-text';}});
 
-document.querySelectorAll('input[type="password"]').forEach(input=>{const toggle=document.createElement('span');toggle.className='password-toggle';toggle.innerHTML='<input type="checkbox"><span>Show password</span>';toggle.querySelector('input').addEventListener('change',e=>{input.type=e.target.checked?'text':'password';});input.insertAdjacentElement('afterend',toggle);});
+function initPasswordToggles() {
+  document.querySelectorAll('input[type="password"]').forEach(input => {
+    if (input.dataset.hasToggle) return;
+    input.dataset.hasToggle = 'true';
+
+    const wrap = document.createElement('div');
+    wrap.className = 'password-field-wrap';
+    input.parentNode.insertBefore(wrap, input);
+    wrap.appendChild(input);
+
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'password-toggle-btn';
+    toggleBtn.setAttribute('aria-label', 'Toggle password visibility');
+    toggleBtn.title = 'Show or hide password';
+    toggleBtn.innerHTML = '<span class="eye-icon">👁️</span> <span class="eye-label">Show</span>';
+
+    toggleBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      const isPass = input.type === 'password';
+      input.type = isPass ? 'text' : 'password';
+      toggleBtn.innerHTML = isPass
+        ? '<span class="eye-icon">🙈</span> <span class="eye-label">Hide</span>'
+        : '<span class="eye-icon">👁️</span> <span class="eye-label">Show</span>';
+      toggleBtn.classList.toggle('active', isPass);
+    });
+
+    wrap.appendChild(toggleBtn);
+  });
+}
+initPasswordToggles();
 document.addEventListener('click',event=>{const button=event.target.closest('.decision-form button[name="action"]');if(!button)return;const form=button.form,reject=button.value==='reject';for(const name of ['busId','stopId']){const field=form.elements[name],label=field.closest('label');field.required=!reject;label.classList.toggle('hidden',reject);}form.elements.reason.required=reject;});
 
 byId('logout-button').addEventListener('click', async () => {
@@ -153,16 +183,16 @@ function renderVerifier({admin=false, publicGuest=false}={}) {
     localStorage.setItem('esp32_cam_url', currentEsp32);
   }
   const savedEsp32Url = escapeHtml(currentEsp32);
-  workspace.innerHTML=`<div class="two-col"><section class="card verify-card"><div class="section-head"><div><div class="eyebrow">${admin?'ADMIN · QR TEST':publicGuest?'PUBLIC GUEST · INSTANT SCAN':'QR BOARDING CHECK'}</div><h2>Verify QR code</h2></div><span class="mini-badge">${admin?'TEST TOOL':publicGuest?'PUBLIC ACCESS':'BUS STAFF'}</span></div>
-    <p class="muted">Scan a student (6-digit) or staff (8-digit) QR code, or enter ID manually.</p>
+  workspace.innerHTML=`<div class="two-col"><section class="card verify-card"><div class="section-head"><div><div class="eyebrow">${admin?'ADMIN · TRANSIT TEST TOOL':publicGuest?'🚏 PASSENGER BOARDING GATE':'🚌 BUS CREW · BOARDING GATE'}</div><h2>Bus Boarding Clearance</h2></div><span class="mini-badge">${admin?'TEST TOOL':publicGuest?'PUBLIC ACCESS':'BUS CREW'}</span></div>
+    <p class="muted">Scan student roll QR (6-digit) or staff transit pass (8-digit) to verify boarding clearance.</p>
     
     <div class="camera-source-selector">
       <button type="button" id="source-device-btn" class="button ${state.cameraMode==='device'?'secondary active-source':'ghost'} small">📱 Device Camera</button>
-      <button type="button" id="source-esp32-btn" class="button ${state.cameraMode==='esp32'?'secondary active-source':'ghost'} small">📷 ESP32-CAM (Wi-Fi)</button>
+      <button type="button" id="source-esp32-btn" class="button ${state.cameraMode==='esp32'?'secondary active-source':'ghost'} small">📷 ESP32-CAM (Bus Wi-Fi)</button>
     </div>
 
     <div id="esp32-settings-panel" class="${state.cameraMode==='esp32'?'':'hidden'} esp32-panel">
-      <label for="esp32-address">ESP32-CAM Address or Stream URL</label>
+      <label for="esp32-address">ESP32-CAM Bus Camera Stream Address</label>
       <div class="input-action">
         <input id="esp32-address" type="text" placeholder="e.g. 10.177.167.14" value="${savedEsp32Url}">
         <button id="detect-esp32-btn" class="button secondary" type="button">🔍 Auto Detect</button>
@@ -185,21 +215,30 @@ function renderVerifier({admin=false, publicGuest=false}={}) {
           <div class="scan-corner br"></div>
           <div class="scan-laser"></div>
         </div>
-        <div id="scan-badge" class="scan-badge">Align QR code inside frame</div>
+        <div id="scan-badge" class="scan-badge">🚌 Align QR boarding pass inside frame</div>
       </div>
       <img id="esp32-stream-img" class="hidden" alt="ESP32 Stream" crossorigin="anonymous">
       <div id="camera-placeholder" class="camera-placeholder ${state.esp32Active?'hidden':''}">
-        <span class="camera-icon" aria-hidden="true"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg></span>
-        <b id="placeholder-title">${state.cameraMode==='esp32'?'ESP32-CAM QR Stream':'QR Code Scanner'}</b>
-        <span id="placeholder-desc">${state.cameraMode==='esp32'?'Click Connect ESP32-CAM to stream and scan student & staff QR codes.':'Supports student roll QR (6-digit) and staff QR (8-digit).'}</span>
+        <span class="camera-icon" aria-hidden="true">
+          <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 6h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z"/>
+            <path d="M2 11h20"/>
+            <circle cx="7" cy="16" r="1.5" fill="currentColor"/>
+            <circle cx="17" cy="16" r="1.5" fill="currentColor"/>
+            <path d="M6 19v2"/>
+            <path d="M18 19v2"/>
+          </svg>
+        </span>
+        <b id="placeholder-title">${state.cameraMode==='esp32'?'ESP32 Bus Camera Stream':'🚌 Bus Boarding QR Scanner'}</b>
+        <span id="placeholder-desc">${state.cameraMode==='esp32'?'Click Connect Bus Camera to stream from vehicle Wi-Fi.':'Hold student roll QR (6-digit) or staff ID (8-digit) for instant boarding clearance.'}</span>
       </div>
     </div>
-    <div id="scanner-message" class="small muted" role="status">Camera access requires permission and may require HTTPS on a phone.</div>
+    <div id="scanner-message" class="small muted" role="status">Camera ready for passenger boarding. Align QR pass inside frame.</div>
     <div class="button-row">
-      <button id="start-camera" class="button secondary" type="button">${state.cameraMode==='esp32'?'Connect ESP32-CAM':'Start camera'}</button>
+      <button id="start-camera" class="button secondary" type="button">${state.cameraMode==='esp32'?'Connect Bus Camera':'🚌 Start Boarding Scanner'}</button>
       <button id="stop-camera" class="button ghost" type="button" disabled>Stop</button>
-      <button id="manual-refresh-btn" class="button ghost refresh-btn" type="button" title="Reset scanner and clear input">🔄 Refresh</button>
-      <button id="auto-scan-toggle" class="button ${state.autoScan?'secondary':'ghost'}" type="button" title="Hands-free continuous scanning">⚡ Auto-Scan: ${state.autoScan?'ON':'OFF'}</button>
+      <button id="manual-refresh-btn" class="button ghost refresh-btn" type="button" title="Reset boarding gate and clear input">🔄 Reset Gate</button>
+      <button id="auto-scan-toggle" class="button ${state.autoScan?'secondary':'ghost'}" type="button" title="Hands-free continuous scanning">⚡ Auto-Boarding: ${state.autoScan?'ON':'OFF'}</button>
       <select id="camera-res-select" class="button ghost" title="Camera Resolution" style="padding:0 8px;font-size:11px;font-weight:700;">
         <option value="1080" selected>🌟 Full HD (1080p / 1600×1200)</option>
         <option value="1024">📐 HD 1024×768</option>
@@ -207,13 +246,13 @@ function renderVerifier({admin=false, publicGuest=false}={}) {
         <option value="640">📐 VGA 640×480</option>
       </select>
       <button id="esp32-flash-btn" class="button ghost ${state.cameraMode==='esp32'?'':'hidden'}" type="button">💡 Flash: OFF</button>
-      <button id="esp32-snap-btn" class="button secondary ${state.cameraMode==='esp32'&&state.esp32Active?'':'hidden'}" type="button">⚡ Scan Now</button>
+      <button id="esp32-snap-btn" class="button secondary ${state.cameraMode==='esp32'&&state.esp32Active?'':'hidden'}" type="button">⚡ Scan Pass</button>
       <button id="use-decoded" class="button primary hidden" type="button">Use decoded code</button>
     </div>
-    <div class="divider"><span>OR ENTER MANUALLY</span></div>
-    <form id="verify-form"><label for="roll-input">Student roll number (6-digit) or Staff ID (8-digit)</label><div class="input-action"><input id="roll-input" maxlength="20" autocomplete="off" placeholder="e.g. 680377 (student QR) or 80000001 (staff QR)" required><button class="button primary" type="submit">Verify / board</button></div></form>
+    <div class="divider"><span>OR ENTER PASS ID MANUALLY</span></div>
+    <form id="verify-form"><label for="roll-input">Student roll number (6-digit) or Staff ID (8-digit)</label><div class="input-action"><input id="roll-input" maxlength="20" autocomplete="off" placeholder="e.g. 680377 (student QR) or 80000001 (staff QR)" required><button class="button primary" type="submit">🎫 Verify / Board Bus</button></div></form>
     <div id="verify-result" class="result-slot" aria-live="polite"></div></section>
-    <aside class="card side-card"><div class="eyebrow">QR SCANNER NOTES</div><h3>QR code & ID verification</h3><p>Optimized for student 6-digit roll QR codes and staff 8-digit QR codes. Also decodes raw numbers, student portal URLs, and JSON payloads.</p><p class="muted">Hold the QR code steady inside the square frame under good lighting. Both QR codes and standard barcodes are automatically recognized.</p><div class="privacy-note">Camera frames stay in this browser and are not uploaded or saved.</div></aside></div>${history}`;
+    <aside class="card side-card"><div class="eyebrow">🚌 TRANSIT BOARDING RULES</div><h3>Bus pass verification</h3><p>Optimized for student 6-digit roll QR codes and staff 8-digit transit passes. Also decodes raw numbers, student portal URLs, and JSON payloads.</p><p class="muted">Hold the QR boarding pass steady inside the reticle frame. Passengers with settled transport fees will receive instant green gate clearance.</p><div class="privacy-note">Camera frames stay in this browser and are not uploaded or saved.</div></aside></div>${history}`;
   byId('verify-form').addEventListener('submit',submitVerification);
   byId('start-camera').addEventListener('click',startScanner);
   byId('stop-camera').addEventListener('click',()=>{stopScanner();byId('scanner-message').textContent='Scanner stopped. Enter a roll number or start scanning again.';});
@@ -360,9 +399,9 @@ function renderVerificationResult(data) {
 
   if (data.staff) {
     const c = data.charge || {};
-    const title = data.duplicate ? 'ALREADY CHARGED TODAY (STAFF)' : 'STAFF BOARDING RECORDED (8-DIGIT QR)';
+    const title = data.duplicate ? '🚌 ALREADY BOARDED TODAY (STAFF)' : '🚌 STAFF BOARDING CLEARED (8-DIGIT PASS)';
     const staffIdDisplay = data.staff.barcode ? `${data.staff.barcode} (${data.staff.code || data.staff.staff_code})` : (data.staff.code || data.staff.staff_code);
-    const detail = `Staff: ${data.staff.full_name || data.staff.name} · ID: ${staffIdDisplay} · Dept: ${data.staff.department || 'Staff'} · Daily rate ₹${Number(data.staff.daily_transport_rate || data.staff.rate || 0).toFixed(2)} · ${data.duplicate ? 'Today’s charge' : 'Daily charge'} ₹${Number(c.amount || 0).toFixed(2)} · ${String(c.boarding_date || data.createdAt || '').slice(0, 10)}`;
+    const detail = `Passenger: ${data.staff.full_name || data.staff.name} · Staff ID: ${staffIdDisplay} · Dept: ${data.staff.department || 'Staff'} · Rate: ₹${Number(data.staff.daily_transport_rate || data.staff.rate || 0).toFixed(2)} · ${data.duplicate ? 'Today’s fare' : 'Fare charged'}: ₹${Number(c.amount || 0).toFixed(2)} · ${String(c.boarding_date || data.createdAt || '').slice(0, 10)}`;
     showResult(title, detail, data.duplicate ? 'pending' : 'success');
     return;
   }
@@ -370,33 +409,33 @@ function renderVerificationResult(data) {
   const student = data.student;
   let title, detail, kind;
   if (data.result === 'Eligible') {
-    title = 'ELIGIBLE TO BOARD (6-DIGIT STUDENT QR)';
-    detail = 'Transport fee is paid.';
+    title = '🚌 CLEARED FOR BOARDING (6-DIGIT STUDENT PASS)';
+    detail = 'Transport fee paid in full. Boarding approved.';
     kind = 'success';
   } else if (data.result === 'Fee Pending') {
-    title = 'NOT ELIGIBLE — FEE PENDING (STUDENT)';
-    detail = `Pending amount: ₹${Number(student?.amount_due || student?.amountDue || 0).toLocaleString('en-IN')}.`;
+    title = '⚠️ BOARDING BLOCKED — TRANSPORT FEE PENDING';
+    detail = `Pending balance: ₹${Number(student?.amount_due || student?.amountDue || 0).toLocaleString('en-IN')}. Please settle dues at the transport desk.`;
     kind = 'pending';
   } else if (data.notOnRecord || !student) {
     if (is8Digit || data.isStaff) {
-      title = `STAFF QR NOT ON RECORD (${scannedVal})`;
-      detail = `Staff 8-digit QR code "${scannedVal}" scanned successfully, but no matching staff record was found. Attempt saved.`;
+      title = `⚠️ STAFF PASS NOT ON RECORD (${scannedVal})`;
+      detail = `Staff transit pass "${scannedVal}" scanned, but no matching staff profile was found. Boarding logged for review.`;
     } else if (is6Digit || data.isStudent) {
-      title = `STUDENT QR NOT ON RECORD (${scannedVal})`;
-      detail = `Student 6-digit roll QR "${scannedVal}" scanned successfully, but no matching student record was found. Attempt saved.`;
+      title = `⚠️ STUDENT PASS NOT ON RECORD (${scannedVal})`;
+      detail = `Student roll number "${scannedVal}" scanned, but no student transit record was found. Boarding logged for review.`;
     } else {
-      title = `QR NOT ON RECORD (${scannedVal || 'UNKNOWN'})`;
-      detail = `QR code "${scannedVal || data.code || 'Code'}" scanned successfully, but no matching record was found. Attempt saved.`;
+      title = `⚠️ UNKNOWN PASS (${scannedVal || 'UNKNOWN'})`;
+      detail = `QR code "${scannedVal || data.code || 'Code'}" scanned, but no transport record was found. Logged.`;
     }
     kind = 'unknown';
   } else {
-    title = 'UNABLE TO VERIFY — MANUAL REVIEW REQUIRED';
-    detail = (is8Digit || scannedVal.toUpperCase().startsWith('STF')) ? 'No matching staff record was found. No charge was created.' : 'No matching student record was found.';
+    title = '⚠️ MANUAL TRANSIT REVIEW REQUIRED';
+    detail = (is8Digit || scannedVal.toUpperCase().startsWith('STF')) ? 'No matching staff transport profile found.' : 'No matching student record found.';
     kind = 'unknown';
   }
 
-  if (student) detail += ` Student: ${student.full_name || student.name} · Roll: ${student.roll_number || student.roll}${student.bus_name || student.bus ? ` · Bus: ${student.bus_name || student.bus}` : ''}${student.stop_name || student.stop ? ` · Stop: ${student.stop_name || student.stop}` : ''}`;
-  const time = data.createdAt ? `Saved ${dateTime(data.createdAt)}` : 'Attempt saved';
+  if (student) detail += ` · Passenger: ${student.full_name || student.name} · Roll: ${student.roll_number || student.roll}${student.bus_name || student.bus ? ` · Bus: ${student.bus_name || student.bus}` : ''}${student.stop_name || student.stop ? ` · Stop: ${student.stop_name || student.stop}` : ''}`;
+  const time = data.createdAt ? `· Logged ${dateTime(data.createdAt)}` : '· Attempt saved';
   showResult(title, `${detail} ${time}`, kind);
 }
 
@@ -433,14 +472,14 @@ function refreshScanner() {
   // 3. Reset scan-badge and status text
   const badge = byId('scan-badge');
   if (badge) {
-    badge.textContent = state.autoScan ? '⚡ Auto-Scan: Ready for next QR code' : 'Align QR code inside frame';
+    badge.textContent = state.autoScan ? '⚡ Auto-Boarding: Ready for next passenger' : '🚌 Align QR boarding pass inside frame';
     badge.className = 'scan-badge';
   }
   const status = byId('scanner-message');
   if (status) {
     status.textContent = state.cameraMode === 'esp32'
-      ? 'ESP32-CAM stream live. Align QR code inside frame.'
-      : (state.scanControls ? 'Camera ready. Align QR code inside frame.' : 'Scanner ready. Align QR code or enter roll/staff ID.');
+      ? 'ESP32 Bus Camera stream live. Align passenger QR pass inside frame.'
+      : (state.scanControls ? 'Boarding camera active. Align passenger QR pass inside frame.' : 'Gate ready. Align QR pass or enter student roll/staff ID.');
   }
 
   // 4. Visual refresh pulse on the scanner reticle (.scan-target)
@@ -485,8 +524,8 @@ function showResult(title, detail, kind) {
     <strong>${escapeHtml(title)}</strong>
     <span>${escapeHtml(detail)}</span>
     <div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px;gap:8px;flex-wrap:wrap;">
-      <span class="auto-scan-badge" id="auto-refresh-countdown">🔄 Auto-refreshing in ${secondsLeft}s · Ready for next passenger</span>
-      <button type="button" class="text-button" id="scan-refresh-now" style="font-weight:700;">🔄 Refresh Scanner Now</button>
+      <span class="auto-scan-badge" id="auto-refresh-countdown">🚏 Next passenger ready in ${secondsLeft}s</span>
+      <button type="button" class="text-button" id="scan-refresh-now" style="font-weight:700;">🔄 Reset Gate Now</button>
     </div>
     <div style="height:3.5px;background:rgba(255,255,255,0.08);border-radius:2px;overflow:hidden;margin-top:6px;">
       <div id="refresh-progress-bar" style="height:100%;background:${accentColor};width:100%;transition:width 2000ms linear;box-shadow:0 0 10px ${accentColor};"></div>
@@ -504,7 +543,7 @@ function showResult(title, detail, kind) {
     secondsLeft--;
     const el = byId('auto-refresh-countdown');
     if (el && secondsLeft > 0) {
-      el.textContent = `🔄 Auto-refreshing in ${secondsLeft}s · Ready for next passenger`;
+      el.textContent = `🚏 Next passenger ready in ${secondsLeft}s`;
     } else {
       clearInterval(countdownInterval);
       countdownInterval = null;

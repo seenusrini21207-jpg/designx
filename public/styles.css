@@ -3,16 +3,23 @@
 :root {
   --font-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-heading: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
-  --bg-deep: #06090d;
-  --bg-surface: rgba(13, 20, 27, 0.76);
-  --bg-surface-elevated: rgba(18, 28, 38, 0.88);
-  --bg-input: rgba(9, 14, 20, 0.92);
+  --bg-deep: #070c14;
+  --bg-surface: rgba(12, 19, 29, 0.78);
+  --bg-surface-elevated: rgba(18, 28, 42, 0.9);
+  --bg-input: rgba(8, 13, 20, 0.94);
   --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-glow: rgba(52, 211, 153, 0.35);
-  --primary: #10b981;
-  --primary-hover: #059669;
-  --primary-glow: rgba(16, 185, 129, 0.4);
-  --accent-cyan: #06b6d4;
+  --border-glow: rgba(245, 158, 11, 0.35);
+  
+  /* College Bus Transit Color Tokens */
+  --transit-amber: #f59e0b;
+  --transit-amber-light: #fbbf24;
+  --transit-amber-glow: rgba(245, 158, 11, 0.4);
+  --transit-emerald: #10b981;
+  --transit-emerald-light: #34d399;
+  --transit-emerald-glow: rgba(16, 185, 129, 0.4);
+  --transit-route: #0ea5e9;
+  --transit-route-light: #38bdf8;
+  
   --text-main: #f1f5f9;
   --text-muted: #94a3b8;
   --text-dim: #64748b;
@@ -31,10 +38,10 @@ body {
   color: var(--text-main);
   background-color: var(--bg-deep);
   background-image: 
-    radial-gradient(ellipse 70% 45% at 15% 0%, rgba(16, 185, 129, 0.16), transparent 60%),
-    radial-gradient(ellipse 50% 35% at 85% 15%, rgba(6, 182, 212, 0.13), transparent 55%),
+    radial-gradient(ellipse 75% 45% at 15% 0%, rgba(245, 158, 11, 0.14), transparent 60%),
+    radial-gradient(ellipse 55% 35% at 85% 15%, rgba(14, 165, 233, 0.12), transparent 55%),
     radial-gradient(circle at 50% 85%, rgba(16, 185, 129, 0.08), transparent 50%),
-    linear-gradient(180deg, #06090d 0%, #0a1016 100%);
+    linear-gradient(180deg, #070c14 0%, #0b131d 100%);
   background-attachment: fixed;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
@@ -42,21 +49,21 @@ body {
 
 .hidden { display: none !important; }
 
-/* Sticky Frosted Header */
+/* Sticky Transit Header */
 .topbar {
   height: 76px;
   padding: 0 max(24px, calc((100vw - 1180px)/2));
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: rgba(8, 13, 18, 0.82);
+  background: rgba(7, 12, 19, 0.85);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   border-bottom: 1px solid var(--border-subtle);
   position: sticky;
   top: 0;
   z-index: 50;
-  box-shadow: 0 4px 30px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 4px 30px rgba(0, 0, 0, 0.5);
 }
 
 .brand {
@@ -74,21 +81,20 @@ body {
 .brand small {
   font-size: 9px;
   letter-spacing: 1.6px;
-  color: #34d399;
+  color: var(--transit-amber-light);
   margin-top: 2px;
   text-transform: uppercase;
-  font-weight: 700;
+  font-weight: 800;
 }
 .mark {
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   border-radius: 12px;
-  background: linear-gradient(135deg, #065f46 0%, #10b981 100%);
-  color: #ffffff;
+  background: linear-gradient(135deg, #d97706 0%, #f59e0b 100%);
+  color: #081018;
   display: grid;
   place-items: center;
-  font: 800 15px var(--font-heading);
-  box-shadow: 0 0 20px rgba(16, 185, 129, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  box-shadow: 0 0 20px rgba(245, 158, 11, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.4);
 }
 
 .top-actions {
@@ -142,7 +148,7 @@ body {
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 2px;
-  color: #34d399;
+  color: var(--transit-amber-light);
   text-transform: uppercase;
 }
 h1 {
@@ -153,7 +159,7 @@ h1 {
 }
 h1 em {
   font-style: normal;
-  background: linear-gradient(135deg, #34d399 0%, #38bdf8 100%);
+  background: linear-gradient(135deg, #fbbf24 0%, #38bdf8 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
 }
@@ -163,10 +169,40 @@ h1 em {
   line-height: 1.75;
   font-size: 15px;
 }
+
+/* Transit Fleet Badges Row */
+.fleet-badges-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 22px 0 18px;
+}
+.transit-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-full);
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #e2e8f0;
+}
+.chip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.chip-dot.amber { background: #f59e0b; box-shadow: 0 0 8px #f59e0b; }
+.chip-dot.green { background: #10b981; box-shadow: 0 0 8px #10b981; }
+.chip-dot.cyan { background: #0ea5e9; box-shadow: 0 0 8px #0ea5e9; }
+
 .trust-note {
   font-size: 11px;
   color: var(--text-dim);
-  margin-top: 28px;
+  margin-top: 10px;
   display: flex;
   align-items: center;
 }
@@ -174,13 +210,13 @@ h1 em {
   display: inline-block;
   width: 7px;
   height: 7px;
-  background: #34d399;
+  background: var(--transit-amber);
   border-radius: 50%;
   margin-right: 8px;
-  box-shadow: 0 0 8px #34d399;
+  box-shadow: 0 0 8px var(--transit-amber);
 }
 
-/* Glassmorphism Cards */
+/* Glassmorphism Transit Cards */
 .card {
   background: var(--bg-surface);
   backdrop-filter: blur(18px);
@@ -191,7 +227,7 @@ h1 em {
   transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 .card:hover {
-  border-color: rgba(52, 211, 153, 0.25);
+  border-color: rgba(245, 158, 11, 0.3);
 }
 
 .login-card { padding: 32px; }
@@ -207,20 +243,20 @@ h1 em {
 }
 .login-card > .muted { margin: 0 0 22px; }
 
-/* Public Access Launch Hero */
+/* Public Bus Boarding Gate Hero Card */
 .public-hero-card {
-  background: linear-gradient(135deg, rgba(6, 78, 59, 0.4) 0%, rgba(13, 148, 136, 0.25) 100%);
-  border: 1px solid rgba(52, 211, 153, 0.35);
+  background: linear-gradient(135deg, rgba(180, 83, 9, 0.35) 0%, rgba(14, 165, 233, 0.2) 100%);
+  border: 1px solid rgba(245, 158, 11, 0.45);
   border-radius: 12px;
   padding: 14px;
   margin-bottom: 18px;
   text-align: center;
-  box-shadow: 0 0 25px rgba(16, 185, 129, 0.15);
+  box-shadow: 0 0 25px rgba(245, 158, 11, 0.15);
 }
 .public-badge-title {
   font-size: 10px;
   font-weight: 800;
-  color: #6ee7b7;
+  color: var(--transit-amber-light);
   letter-spacing: 1px;
   margin-bottom: 8px;
   text-transform: uppercase;
@@ -235,9 +271,14 @@ h1 em {
   margin: 16px 0 7px;
   letter-spacing: 0.3px;
 }
-.login-card input, .verify-card input, .filters input, .filters select, .filter-label select,
-.login-card select, .auth-extra input, .auth-extra select, .auth-extra textarea,
-.decision-form select, .decision-form input, .payment-form input, .rate-form input,
+
+.login-card input:not([type="checkbox"]):not([type="radio"]),
+.verify-card input:not([type="checkbox"]):not([type="radio"]),
+.filters input, .filters select, .filter-label select,
+.login-card select, .auth-extra input:not([type="checkbox"]):not([type="radio"]),
+.auth-extra select, .auth-extra textarea,
+.decision-form select, .decision-form input:not([type="checkbox"]):not([type="radio"]),
+.payment-form input, .rate-form input,
 .announcement-form input, .announcement-form select, .announcement-form textarea {
   width: 100%;
   min-height: 44px;
@@ -249,16 +290,80 @@ h1 em {
   font: inherit;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
-input:focus, select:focus, textarea:focus {
-  border-color: #34d399 !important;
+
+input:not([type="checkbox"]):not([type="radio"]):focus,
+select:focus,
+textarea:focus {
+  border-color: var(--transit-amber-light) !important;
   outline: none !important;
-  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.25), 0 0 18px rgba(16, 185, 129, 0.2) !important;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25), 0 0 18px rgba(245, 158, 11, 0.2) !important;
 }
+
 input::placeholder, textarea::placeholder {
   color: #64748b;
 }
 
-/* Innovative Button Styles */
+/* NORMAL, PROFESSIONAL SHOW PASSWORD BUTTON */
+.password-field-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+.password-field-wrap input {
+  padding-right: 90px !important;
+}
+.password-toggle-btn {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 5px 11px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: all 0.15s ease;
+  user-select: none;
+  min-height: 0 !important;
+  height: 32px !important;
+  line-height: 1;
+}
+.password-toggle-btn:hover {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #fbbf24;
+}
+.password-toggle-btn.active {
+  background: rgba(245, 158, 11, 0.28);
+  border-color: #f59e0b;
+  color: #fef08a;
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.3);
+}
+.password-toggle-btn .eye-icon {
+  font-size: 12px;
+}
+
+/* Ensure checkboxes & radios are NEVER stretched */
+input[type="checkbox"], input[type="radio"] {
+  width: 16px !important;
+  height: 16px !important;
+  min-height: 16px !important;
+  max-height: 16px !important;
+  display: inline-block !important;
+  accent-color: var(--transit-amber) !important;
+  cursor: pointer !important;
+  margin: 0 !important;
+  vertical-align: middle;
+}
+
+/* Transit Buttons */
 .button {
   border: 0;
   border-radius: var(--radius-sm);
@@ -280,27 +385,29 @@ input::placeholder, textarea::placeholder {
 }
 
 .button.primary {
-  background: linear-gradient(135deg, #059669 0%, #10b981 100%);
-  color: #ffffff;
-  box-shadow: 0 4px 18px rgba(16, 185, 129, 0.35);
-  border: 1px solid rgba(110, 231, 183, 0.35);
+  background: linear-gradient(135deg, #d97706 0%, #f59e0b 100%);
+  color: #070d14;
+  font-weight: 800;
+  box-shadow: 0 4px 18px rgba(245, 158, 11, 0.35);
+  border: 1px solid rgba(254, 240, 138, 0.4);
 }
 .button.primary:hover:not(:disabled) {
-  background: linear-gradient(135deg, #047857 0%, #059669 100%);
-  box-shadow: 0 6px 25px rgba(16, 185, 129, 0.55);
+  background: linear-gradient(135deg, #b45309 0%, #d97706 100%);
+  box-shadow: 0 6px 25px rgba(245, 158, 11, 0.55);
+  color: #ffffff;
   transform: translateY(-1px);
 }
 
 .button.secondary {
-  background: rgba(16, 185, 129, 0.12);
-  color: #6ee7b7;
-  border: 1px solid rgba(52, 211, 153, 0.3);
+  background: rgba(245, 158, 11, 0.12);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.35);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
 }
 .button.secondary:hover:not(:disabled) {
-  background: rgba(16, 185, 129, 0.22);
-  color: #a7f3d0;
-  border-color: rgba(52, 211, 153, 0.5);
+  background: rgba(245, 158, 11, 0.22);
+  color: #fef08a;
+  border-color: rgba(245, 158, 11, 0.6);
   transform: translateY(-1px);
 }
 
@@ -341,13 +448,13 @@ input::placeholder, textarea::placeholder {
   background: transparent;
   border: 0;
   padding: 6px 0;
-  color: #34d399;
+  color: var(--transit-amber-light);
   text-decoration: underline;
   font: 700 11px var(--font-sans);
   cursor: pointer;
   transition: color 0.15s;
 }
-.text-button:hover { color: #6ee7b7; }
+.text-button:hover { color: #fef08a; }
 
 /* Alerts and Notices */
 .notice {
@@ -403,13 +510,13 @@ input::placeholder, textarea::placeholder {
 }
 .tab:hover { color: #f8fafc; }
 .tab.active {
-  color: #34d399;
-  border-color: #10b981;
+  color: var(--transit-amber-light);
+  border-color: var(--transit-amber);
   font-weight: 700;
-  text-shadow: 0 0 12px rgba(16, 185, 129, 0.4);
+  text-shadow: 0 0 12px rgba(245, 158, 11, 0.4);
 }
 
-/* Stat Cards with Neon Micro-Gradients */
+/* Transit Stat Cards */
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -417,7 +524,7 @@ input::placeholder, textarea::placeholder {
   margin-bottom: 20px;
 }
 .stat-card {
-  background: linear-gradient(145deg, rgba(17, 27, 36, 0.85) 0%, rgba(11, 18, 24, 0.85) 100%);
+  background: linear-gradient(145deg, rgba(16, 26, 38, 0.85) 0%, rgba(10, 17, 26, 0.85) 100%);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   padding: 20px 22px;
@@ -432,7 +539,7 @@ input::placeholder, textarea::placeholder {
   left: 0;
   right: 0;
   height: 2px;
-  background: linear-gradient(90deg, #10b981 0%, #06b6d4 100%);
+  background: linear-gradient(90deg, #f59e0b 0%, #10b981 100%);
   opacity: 0.7;
 }
 .stat-card span, .stat-card small {
@@ -449,7 +556,7 @@ input::placeholder, textarea::placeholder {
   margin: 10px 0 3px;
   color: #ffffff;
   letter-spacing: -0.5px;
-  text-shadow: 0 0 20px rgba(52, 211, 153, 0.25);
+  text-shadow: 0 0 20px rgba(245, 158, 11, 0.25);
 }
 
 /* Two-column layout */
@@ -476,16 +583,17 @@ input::placeholder, textarea::placeholder {
   font-size: 11px;
 }
 .active-source {
-  background: linear-gradient(135deg, #065f46 0%, #10b981 100%) !important;
-  color: #ffffff !important;
-  border-color: rgba(52, 211, 153, 0.6) !important;
-  box-shadow: 0 0 16px rgba(16, 185, 129, 0.4) !important;
+  background: linear-gradient(135deg, #d97706 0%, #f59e0b 100%) !important;
+  color: #070d14 !important;
+  font-weight: 800 !important;
+  border-color: rgba(254, 240, 138, 0.6) !important;
+  box-shadow: 0 0 16px rgba(245, 158, 11, 0.4) !important;
 }
 
 /* ESP32 Settings Panel */
 .esp32-panel {
-  background: rgba(10, 16, 22, 0.75);
-  border: 1px solid rgba(52, 211, 153, 0.2);
+  background: rgba(10, 16, 24, 0.75);
+  border: 1px solid rgba(245, 158, 11, 0.2);
   border-radius: var(--radius-md);
   padding: 16px;
   margin-bottom: 16px;
@@ -494,7 +602,7 @@ input::placeholder, textarea::placeholder {
   margin-top: 0 !important;
   font-size: 11px;
   font-weight: 700;
-  color: #6ee7b7;
+  color: var(--transit-amber-light);
 }
 .esp32-notes {
   display: flex;
@@ -505,7 +613,7 @@ input::placeholder, textarea::placeholder {
   margin-top: 10px;
 }
 .download-link {
-  color: #34d399;
+  color: var(--transit-amber-light);
   font-weight: 700;
   text-decoration: none;
   display: inline-flex;
@@ -514,25 +622,25 @@ input::placeholder, textarea::placeholder {
 }
 .download-link:hover { text-decoration: underline; }
 
-/* Futuristic Camera Frame */
+/* Bus Boarding Gate Viewport */
 .camera-frame {
   height: 440px;
   min-height: 360px;
   max-height: 540px;
   border-radius: 16px;
-  background: #020508;
+  background: #03060a;
   overflow: hidden;
   position: relative;
   display: grid;
   place-items: center;
-  border: 1px solid rgba(52, 211, 153, 0.28);
-  box-shadow: 0 0 35px rgba(0, 0, 0, 0.8), 0 0 20px rgba(16, 185, 129, 0.12), inset 0 0 30px rgba(0, 0, 0, 0.9);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  box-shadow: 0 0 35px rgba(0, 0, 0, 0.8), 0 0 20px rgba(245, 158, 11, 0.12), inset 0 0 30px rgba(0, 0, 0, 0.9);
 }
 .camera-frame video, .camera-frame img, .camera-frame canvas {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  background: #020508;
+  background: #03060a;
 }
 .camera-placeholder {
   position: absolute;
@@ -551,11 +659,11 @@ input::placeholder, textarea::placeholder {
   color: var(--text-dim);
 }
 .camera-icon {
-  color: #34d399;
-  filter: drop-shadow(0 0 10px rgba(52, 211, 153, 0.5));
+  color: var(--transit-amber);
+  filter: drop-shadow(0 0 10px rgba(245, 158, 11, 0.5));
 }
 
-/* Cyber Reticle & Scanner HUD */
+/* Bus Gate Reticle & Scanner HUD */
 .scan-overlay {
   position: absolute;
   inset: 0;
@@ -570,21 +678,21 @@ input::placeholder, textarea::placeholder {
   width: min(240px, 65vw);
   height: min(240px, 65vw);
   aspect-ratio: 1/1;
-  border: 1px solid rgba(52, 211, 153, 0.35);
+  border: 1px solid rgba(245, 158, 11, 0.35);
   border-radius: 20px;
   position: relative;
-  box-shadow: 0 0 0 9999px rgba(3, 7, 10, 0.65), 0 0 25px rgba(16, 185, 129, 0.12);
+  box-shadow: 0 0 0 9999px rgba(3, 6, 10, 0.65), 0 0 25px rgba(245, 158, 11, 0.15);
   overflow: hidden;
-  background: radial-gradient(circle, rgba(16, 185, 129, 0.05) 0%, transparent 75%);
+  background: radial-gradient(circle, rgba(245, 158, 11, 0.05) 0%, transparent 75%);
 }
 .scan-corner {
   position: absolute;
   width: 26px;
   height: 26px;
-  border-color: #34d399;
+  border-color: var(--transit-amber-light);
   border-style: solid;
   pointer-events: none;
-  filter: drop-shadow(0 0 6px #10b981);
+  filter: drop-shadow(0 0 6px #f59e0b);
 }
 .scan-corner.tl { top: 0; left: 0; border-width: 4px 0 0 4px; border-top-left-radius: 16px; }
 .scan-corner.tr { top: 0; right: 0; border-width: 4px 4px 0 0; border-top-right-radius: 16px; }
@@ -596,8 +704,8 @@ input::placeholder, textarea::placeholder {
   left: 3px;
   right: 3px;
   height: 3px;
-  background: linear-gradient(90deg, rgba(52, 211, 153, 0.05) 0%, rgba(52, 211, 153, 1) 50%, rgba(52, 211, 153, 0.05) 100%);
-  box-shadow: 0 0 16px #10b981, 0 0 6px #6ee7b7;
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.05) 0%, rgba(245, 158, 11, 1) 50%, rgba(16, 185, 129, 0.05) 100%);
+  box-shadow: 0 0 16px #f59e0b, 0 0 6px #34d399;
   animation: scanLaser 2.2s cubic-bezier(0.4, 0, 0.2, 1) infinite alternate;
 }
 @keyframes scanLaser {
@@ -608,15 +716,15 @@ input::placeholder, textarea::placeholder {
 
 .scan-badge {
   margin-top: 14px;
-  background: rgba(8, 14, 20, 0.88);
-  color: #6ee7b7;
+  background: rgba(8, 14, 22, 0.88);
+  color: var(--transit-amber-light);
   font-size: 11px;
   font-weight: 700;
   padding: 6px 16px;
   border-radius: var(--radius-full);
   letter-spacing: 0.5px;
   transition: all 0.25s ease;
-  border: 1px solid rgba(52, 211, 153, 0.35);
+  border: 1px solid rgba(245, 158, 11, 0.35);
   backdrop-filter: blur(8px);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
 }
@@ -645,10 +753,10 @@ input::placeholder, textarea::placeholder {
   box-shadow: 0 0 20px rgba(248, 113, 113, 0.4) !important;
 }
 
-/* Scanner Pulse Shockwave */
+/* Gate Refresh Pulse Shockwave */
 .scan-target.refreshed-pulse {
-  border-color: #34d399 !important;
-  box-shadow: 0 0 0 9999px rgba(3, 7, 10, 0.65), 0 0 35px rgba(52, 211, 153, 0.95), inset 0 0 25px rgba(52, 211, 153, 0.5) !important;
+  border-color: var(--transit-amber-light) !important;
+  box-shadow: 0 0 0 9999px rgba(3, 6, 10, 0.65), 0 0 35px rgba(245, 158, 11, 0.95), inset 0 0 25px rgba(245, 158, 11, 0.5) !important;
   transform: scale(1.03);
   transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
 }
@@ -683,7 +791,7 @@ input::placeholder, textarea::placeholder {
 .input-action input { flex: 1; }
 .input-action .button { min-width: 90px; }
 
-/* Verification Result Card */
+/* Digital Boarding Pass Card */
 .result-slot { margin-top: 14px; }
 .result {
   display: flex;
@@ -710,9 +818,9 @@ input::placeholder, textarea::placeholder {
 }
 .result.pending {
   background: rgba(113, 63, 18, 0.35);
-  border-color: #eab308;
+  border-color: #f59e0b;
   color: #fefce8;
-  box-shadow: 0 4px 25px rgba(234, 179, 8, 0.2);
+  box-shadow: 0 4px 25px rgba(245, 158, 11, 0.2);
 }
 .result.unknown {
   background: rgba(127, 29, 29, 0.35);
@@ -724,7 +832,7 @@ input::placeholder, textarea::placeholder {
   display: inline-block;
   font-size: 11px;
   font-weight: 700;
-  color: #34d399;
+  color: var(--transit-amber-light);
 }
 
 /* Side Card & Privacy Note */
@@ -739,12 +847,12 @@ input::placeholder, textarea::placeholder {
   color: var(--text-muted);
 }
 .privacy-note {
-  border-left: 3px solid #10b981;
-  background: rgba(16, 185, 129, 0.08);
+  border-left: 3px solid var(--transit-amber);
+  background: rgba(245, 158, 11, 0.08);
   padding: 12px 14px;
   font-size: 11px;
   line-height: 1.6;
-  color: #a7f3d0;
+  color: #fef08a;
   margin-top: 20px;
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
 }
@@ -902,7 +1010,7 @@ td b { color: #ffffff; }
 }
 .student-details div {
   padding: 15px;
-  background: rgba(10, 16, 22, 0.7);
+  background: rgba(8, 14, 22, 0.7);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
 }
@@ -929,7 +1037,7 @@ td b { color: #ffffff; }
   padding: 16px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  background: rgba(10, 16, 22, 0.65);
+  background: rgba(8, 14, 22, 0.65);
 }
 .payment-form label {
   display: grid;
@@ -973,7 +1081,7 @@ td b { color: #ffffff; }
   gap: 10px;
   align-items: flex-end;
   padding: 14px;
-  background: rgba(10, 16, 22, 0.75);
+  background: rgba(8, 14, 22, 0.75);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
 }
@@ -995,7 +1103,7 @@ td b { color: #ffffff; }
 .demo-accounts summary {
   cursor: pointer;
   font-weight: 700;
-  color: #34d399;
+  color: var(--transit-amber-light);
 }
 .demo-accounts p { line-height: 1.9; margin-bottom: 0; }
 .demo-accounts span { color: var(--text-dim); }
@@ -1012,7 +1120,7 @@ td b { color: #ffffff; }
   padding: 18px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  background: rgba(10, 16, 22, 0.7);
+  background: rgba(8, 14, 22, 0.7);
 }
 .announcement-card h3 {
   margin: 0;
@@ -1039,7 +1147,7 @@ td b { color: #ffffff; }
 .academic-details h3 {
   font: 700 15px var(--font-heading);
   margin: 0 0 10px;
-  color: #34d399;
+  color: var(--transit-amber-light);
 }
 .academic-details .student-details {
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1080,7 +1188,7 @@ footer {
     gap: 26px;
     padding: 20px 0 35px;
   }
-  .intro h1 { font-size: 40px; }
+  .intro h1 { font-size: 38px; }
   .intro > p { font-size: 13px; margin-bottom: 0; }
   .login-card { padding: 22px; }
   .welcome-row { align-items: flex-start; gap: 10px; }
