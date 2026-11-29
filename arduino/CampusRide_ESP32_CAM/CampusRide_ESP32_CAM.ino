@@ -122,6 +122,30 @@ void serveFlash81() {
   server81.send(200, "application/json", on ? "{\"flash\":true}" : "{\"flash\":false}");
 }
 
+void applyResolution(String res) {
+  sensor_t *s = esp_camera_sensor_get();
+  if (s == nullptr) return;
+  if (res.equalsIgnoreCase("xga") || res == "1024") s->set_framesize(s, FRAMESIZE_XGA);
+  else if (res.equalsIgnoreCase("svga") || res == "800") s->set_framesize(s, FRAMESIZE_SVGA);
+  else if (res.equalsIgnoreCase("hd") || res == "720") s->set_framesize(s, FRAMESIZE_HD);
+  else if (res.equalsIgnoreCase("sxga") || res == "1280") s->set_framesize(s, FRAMESIZE_SXGA);
+  else s->set_framesize(s, FRAMESIZE_VGA);
+}
+
+void serveResolution80() {
+  String res = server.arg("res");
+  applyResolution(res);
+  server.sendHeader("Access-Control-Allow-Origin", "*");
+  server.send(200, "application/json", "{\"ok\":true,\"resolution\":\"" + res + "\"}");
+}
+
+void serveResolution81() {
+  String res = server81.arg("res");
+  applyResolution(res);
+  server81.sendHeader("Access-Control-Allow-Origin", "*");
+  server81.send(200, "application/json", "{\"ok\":true,\"resolution\":\"" + res + "\"}");
+}
+
 void setup() {
   Serial.begin(115200);
   Serial.println();
@@ -145,9 +169,9 @@ void setup() {
   using namespace esp32cam;
   Config cfg;
   cfg.setPins(pins::AiThinker);
-  cfg.setResolution(esp32cam::Resolution::find(640, 480)); // 640x480 VGA: crystal clear barcodes and fast transfer
+  cfg.setResolution(esp32cam::Resolution::find(1024, 768)); // High-Definition XGA 1024x768 (2.5x higher resolution for sharp barcodes)
   cfg.setBufferCount(2);
-  cfg.setJpeg(75); // Quality 75 keeps edge contrast sharp for 1D barcode lines
+  cfg.setJpeg(82); // Sharp edge definition with minimal compression artifacts
 
   bool ok = Camera.begin(cfg);
   if (!ok) {
@@ -198,6 +222,7 @@ void setup() {
   server.on("/mjpeg", HTTP_GET, serveStream80);
   server.on("/feedback", serveFeedback80);
   server.on("/flash", serveFlash80);
+  server.on("/resolution", serveResolution80);
   server.on("/", HTTP_GET, serveStill80);
   server.begin();
 
@@ -208,6 +233,7 @@ void setup() {
   server81.on("/mjpeg", HTTP_GET, serveStream81);
   server81.on("/feedback", serveFeedback81);
   server81.on("/flash", serveFlash81);
+  server81.on("/resolution", serveResolution81);
   server81.on("/", HTTP_GET, serveStream81);
   server81.begin();
 

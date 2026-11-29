@@ -155,6 +155,11 @@ function renderVerifier({admin=false}={}) {
     <div class="button-row">
       <button id="start-camera" class="button secondary" type="button">${state.cameraMode==='esp32'?'Connect ESP32-CAM':'Start camera'}</button>
       <button id="stop-camera" class="button ghost" type="button" disabled>Stop</button>
+      <select id="camera-res-select" class="button ghost" title="Camera Resolution" style="padding:0 8px;font-size:11px;">
+        <option value="1024" selected>📐 HD 1024×768</option>
+        <option value="800">📐 SVGA 800×600</option>
+        <option value="640">📐 VGA 640×480</option>
+      </select>
       <button id="esp32-flash-btn" class="button ghost ${state.cameraMode==='esp32'?'':'hidden'}" type="button">💡 Flash: OFF</button>
       <button id="esp32-snap-btn" class="button secondary ${state.cameraMode==='esp32'&&state.esp32Active?'':'hidden'}" type="button">⚡ Scan Now</button>
       <button id="use-decoded" class="button primary hidden" type="button">Use decoded code</button>
@@ -232,6 +237,22 @@ function renderVerifier({admin=false}={}) {
     byId('scanner-message').textContent='ESP32-CAM stream address saved.';
   });
 
+  byId('camera-res-select')?.addEventListener('change', async (e) => {
+    const val = e.target.value;
+    const raw = (byId('esp32-address')?.value || localStorage.getItem('esp32_cam_url') || '').trim();
+    const label = val === '1024' ? 'HD 1024×768' : val === '800' ? 'SVGA 800×600' : 'VGA 640×480';
+    if (state.cameraMode === 'esp32' && raw) {
+      try {
+        await fetch(`/api/esp32/resolution?url=${encodeURIComponent(raw)}&res=${val}`);
+        byId('scanner-message').textContent = `ESP32 resolution set to ${label}.`;
+      } catch (_) {}
+    } else if (state.cameraMode === 'device' && state.scanControls) {
+      stopScanner();
+      startScanner();
+      byId('scanner-message').textContent = `Webcam resolution set to ${label}.`;
+    }
+  });
+
   if(!admin)refreshScans();
 }
 
@@ -279,8 +300,18 @@ async function startScanner() {
   if (!window.ZXingBrowser?.BrowserMultiFormatReader) { status.textContent='Barcode scanner library did not load. Use manual roll-number entry.'; return; }
   byId('start-camera').disabled=true; status.textContent='Requesting camera permission…';
   try {
+    const resVal = byId('camera-res-select')?.value || '1024';
+    const idealW = resVal === '1024' ? 1920 : resVal === '800' ? 1280 : 640;
+    const idealH = resVal === '1024' ? 1080 : resVal === '800' ? 720 : 480;
+    const constraints = {
+      video: {
+        width: { ideal: idealW },
+        height: { ideal: idealH },
+        facingMode: { ideal: 'environment' }
+      }
+    };
     state.reader=new ZXingBrowser.BrowserMultiFormatReader();
-    state.scanControls=await state.reader.decodeFromVideoDevice(undefined,byId('camera-video'),(result,error)=>{
+    state.scanControls=await state.reader.decodeFromConstraints(constraints,byId('camera-video'),(result,error)=>{
       if (!result) {
         if(error && !['NotFoundException','ChecksumException','FormatException'].includes(error.name))status.textContent='The camera could not read this frame. Keep the barcode steady and well lit, or use manual entry.';
         return;

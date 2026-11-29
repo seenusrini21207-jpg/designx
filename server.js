@@ -369,6 +369,26 @@ app.get('/api/esp32/flash', (req, res) => {
   }
 });
 
+// Dynamic camera resolution endpoint
+app.get('/api/esp32/resolution', (req, res) => {
+  let targetUrl = String(req.query.url || '').trim();
+  const resolution = String(req.query.res || 'xga').toLowerCase();
+  if (!targetUrl) return res.json({ ok: false, error: 'No URL' });
+  if (!/^https?:\/\//i.test(targetUrl)) targetUrl = 'http://' + targetUrl;
+  try {
+    const parsed = new URL(targetUrl);
+    parsed.pathname = '/resolution';
+    parsed.search = '?res=' + encodeURIComponent(resolution);
+    const client = parsed.protocol === 'https:' ? https : http;
+    const rReq = client.get(parsed.toString(), { timeout: 2500 }, () => {
+      res.json({ ok: true, resolution });
+    });
+    rReq.on('error', () => res.json({ ok: false }));
+  } catch (_) {
+    res.json({ ok: false });
+  }
+});
+
 // Server-side decode endpoint: accepts JPEG buffer from client and runs MultiFormatReader with TRY_HARDER
 app.post('/api/esp32/decode', (req, res) => {
   try {
