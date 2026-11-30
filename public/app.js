@@ -187,7 +187,7 @@ async function renderAdminAnnouncements() {
 }
 
 function renderVerifier({admin=false, publicGuest=false}={}) {
-  const history=(admin || publicGuest) ? '' : `<section class="card history-card"><div class="section-head"><div><div class="eyebrow">RECENT ACTIVITY</div><h2>Verification history</h2></div><span id="history-updated" class="muted small">Updating every 5 seconds</span></div><div id="scan-history" class="table-wrap"></div></section>`;
+  const history = `<section class="card history-card data-card" style="margin-top:1.5rem;"><div class="section-head"><div><div class="eyebrow">RECENT ACTIVITY</div><h2>Verification history</h2></div><span id="history-updated" class="muted small">Updating live</span></div><div id="scan-history" class="table-wrap"></div></section>`;
   let currentEsp32 = localStorage.getItem('esp32_cam_url');
   if (!currentEsp32 || currentEsp32 === '10.177.167.14' || currentEsp32.includes('10.31.220.') || currentEsp32.includes('192.168.1.100')) {
     currentEsp32 = '10.225.33.14';
@@ -366,13 +366,11 @@ function renderVerifier({admin=false, publicGuest=false}={}) {
     }
   });
 
-  if (!admin) {
-    refreshScans();
-    if (state.poll) clearInterval(state.poll);
-    state.poll = setInterval(() => {
-      if (byId('scan-history')) refreshScans();
-    }, 5000);
-  }
+  refreshScans();
+  if (state.poll) clearInterval(state.poll);
+  state.poll = setInterval(() => {
+    if (byId('scan-history')) refreshScans();
+  }, 3500);
 
   // Auto-connect to ESP32 stream immediately when verifier loads
   if (state.cameraMode === 'esp32') {
@@ -428,8 +426,21 @@ function renderVerificationResult(data) {
     const chargedAmt = Number(c.amount || data.staff.daily_transport_rate || 30).toFixed(2);
     const detail = `Passenger: ${data.staff.full_name || data.staff.name} · Staff ID: ${staffIdDisplay} · Dept: ${data.staff.department || 'Staff'} · Fare charged: ₹${chargedAmt} · Recorded in staff history`;
     showResult(title, detail, 'success');
-    if (byId('scan-history')) refreshScans();
-    if (byId('admin-scans')) refreshAdmin();
+    
+    // Instantly reflect in live verification history table
+    const instantRecord = {
+      id: Date.now(),
+      roll_number: staffIdDisplay,
+      scan_type: 'staff',
+      staff_name: data.staff.full_name || data.staff.name,
+      result: 'Staff boarding recorded',
+      created_at: new Date().toISOString()
+    };
+    state.scans = [instantRecord, ...(state.scans || [])];
+    if (byId('scan-history')) drawScans();
+    if (byId('admin-scans')) drawAdminScans();
+    refreshScans();
+    refreshAdmin();
     return;
   }
 
@@ -1120,57 +1131,115 @@ function stopScanner() {
 }
 
 async function refreshScans() {
-  if (!state.user || !['admin','bus_staff'].includes(state.user.role)) return;
-  try { const data=await api('/api/staff/scans'); state.scans=data.scans||[]; drawScans(); if(byId('history-updated'))byId('history-updated').textContent=`Updated ${new Date().toLocaleTimeString()}`; }
-  catch (error) { if(byId('scan-history'))byId('scan-history').innerHTML=`<p class="inline-error">${escapeHtml(error.message)}</p>`; }
+  try {
+    const data = await api('/api/staff/scans');
+    state.scans = data.scans || [];
+    drawScans();
+    if (byId('admin-scans')) drawAdminScans();
+    if (byId('history-updated')) byId('history-updated').textContent = `Updated ${new Date().toLocaleTimeString()}`;
+  } catch (error) {
+    if (byId('scan-history')) byId('scan-history').innerHTML = `<p class="inline-error">${escapeHtml(error.message)}</p>`;
+  }
 }
 function drawScans() {
-  const target=byId('scan-history'); if(!target)return;
-  if (!state.scans.length) { target.innerHTML='<div class="empty">No verification attempts yet.</div>'; return; }
-  target.innerHTML=`<table><thead><tr><th>Time</th><th>QR / ID</th><th>Passenger</th><th>Type</th><th>Result</th></tr></thead><tbody>${state.scans.map(scan=>`<tr><td>${escapeHtml(dateTime(scan.created_at))}</td><td><b>${escapeHtml(scan.roll_number||'—')}</b></td><td>${escapeHtml(scan.staff_name||scan.student_name||'Not on record')}</td><td>${escapeHtml(scan.scan_type==='staff'?'Staff QR (8-digit)':scan.scan_type==='student'?'Student QR (6-digit)':scan.scan_type||'unknown')}</td><td>${resultBadge(scan.result)}</td></tr>`).join('')}</tbody></table>`;
+  const target = byId('scan-history');
+  if (!target) return;
+  if (!state.scans || !state.scans.length) {
+    target.innerHTML = '<div class="empty">No verification attempts yet.</div>';
+    return;
+  }
+  target.innerHTML = `<table><thead><tr><th>Time</th><th>QR / ID</th><th>Passenger</th><th>Type</th><th>Result</th></tr></thead><tbody>${state.scans.map(scan => {
+    const isStaff = scan.scan_type === 'staff' || !!scan.staff_name;
+    const name = scan.staff_name || scan.student_name || 'Not on record';
+    const typeLabel = isStaff ? 'Staff transit pass' : scan.scan_type === 'student' ? 'Student pass' : (scan.scan_type || 'Unknown');
+    return `<tr>
+      <td>${escapeHtml(dateTime(scan.created_at))}</td>
+      <td><b>${escapeHtml(scan.roll_number || '—')}</b></td>
+      <td>${escapeHtml(name)}</td>
+      <td><span class="pill ${isStaff ? 'pill-staff' : 'pill-student'}">${escapeHtml(typeLabel)}</span></td>
+      <td>${resultBadge(scan.result, isStaff)}</td>
+    </tr>`;
+  }).join('')}</tbody></table>`;
 }
 
 async function renderAdmin() {
-  workspace.innerHTML=`<div id="admin-stats" class="stats-grid"><div class="stat-card"><span>Total students</span><b>—</b></div><div class="stat-card"><span>Eligible to board</span><b>—</b></div><div class="stat-card"><span>Fee pending</span><b>—</b></div><div class="stat-card"><span>Scans today</span><b>—</b></div></div>
+  workspace.innerHTML = `<div id="admin-stats" class="stats-grid"><div class="stat-card"><span>Total students</span><b>—</b></div><div class="stat-card"><span>Eligible to board</span><b>—</b></div><div class="stat-card"><span>Fee pending</span><b>—</b></div><div class="stat-card"><span>Scans today</span><b>—</b></div></div>
     <section class="card data-card"><div class="section-head"><div><div class="eyebrow">TRANSPORT ROSTER</div><h2>Students</h2></div><span id="roster-count" class="muted small"></span></div><div class="filters"><label class="search-label">Search name or six-digit roll<input id="student-search" placeholder="Name or e.g. 680377" autocomplete="off"></label><label>Status<select id="student-status"><option value="all">All fee statuses</option><option value="Paid">Paid</option><option value="Pending">Pending</option></select></label></div><div id="student-table" class="table-wrap"></div></section>
-    <section class="card data-card"><div class="section-head"><div><div class="eyebrow">LATEST ACTIVITY</div><h2>Verification history</h2></div><label class="filter-label">Result<select id="scan-status"><option value="all">All results</option><option>Eligible</option><option>Fee Pending</option><option>Unknown/Unable to Verify</option></select></label></div><div id="admin-scans" class="table-wrap"></div></section>`;
-  byId('student-search').addEventListener('input',()=>{clearTimeout(state.searchTimer);state.searchTimer=setTimeout(loadStudents,250);});
-  byId('student-status').addEventListener('change',event=>{state.studentFilter=event.target.value;drawStudents();});
-  byId('scan-status').addEventListener('change',event=>{state.scanFilter=event.target.value;drawAdminScans();});
+    <section class="card data-card"><div class="section-head"><div><div class="eyebrow">LATEST ACTIVITY</div><h2>Verification history</h2></div><div class="filters"><label class="filter-label">Passenger type<select id="scan-type"><option value="all">All passenger types</option><option value="staff">Staff transit pass</option><option value="student">Student pass</option></select></label><label class="filter-label">Result<select id="scan-status"><option value="all">All results</option><option value="Staff boarding recorded">Staff boarding verified</option><option value="Eligible">Eligible (Student)</option><option value="Fee Pending">Fee Pending (Student)</option><option value="Unknown/Unable to Verify">Unknown / Not on record</option></select></label></div></div><div id="admin-scans" class="table-wrap"></div></section>`;
+  byId('student-search').addEventListener('input', () => { clearTimeout(state.searchTimer); state.searchTimer = setTimeout(loadStudents, 250); });
+  byId('student-status').addEventListener('change', event => { state.studentFilter = event.target.value; drawStudents(); });
+  byId('scan-type').addEventListener('change', event => { state.scanTypeFilter = event.target.value; drawAdminScans(); });
+  byId('scan-status').addEventListener('change', event => { state.scanFilter = event.target.value; drawAdminScans(); });
   await refreshAdmin();
 }
 async function refreshAdmin() {
-  if (!state.user || state.user.role!=='admin') return;
+  if (!state.user || state.user.role !== 'admin') return;
   try {
-    const [summary]=await Promise.all([api('/api/admin/summary')]);
-    if (state.tab!=='dashboard' || !byId('admin-stats')) return;
-    state.scans=summary.recent||[]; const total=Number(summary.students.total)||0; const pending=Number(summary.pending)||0; byId('admin-stats').innerHTML=`<div class="stat-card"><span>Total students</span><b>${total}</b><small>In transport roster</small></div><div class="stat-card"><span>Eligible to board</span><b>${Math.max(0,total-pending)}</b><small>Fee status paid</small></div><div class="stat-card"><span>Fee pending</span><b>${pending}</b><small>Require fee follow-up</small></div><div class="stat-card"><span>Scans today</span><b>${Number(summary.todayScans)||0}</b><small>Verification attempts</small></div>`;
-    await loadStudents(); drawAdminScans(); byId('last-updated').textContent=`Refreshed ${new Date().toLocaleTimeString()}`;
-  } catch (error) { showMessage(error.message,'error'); }
+    const [summary] = await Promise.all([api('/api/admin/summary')]);
+    if (state.tab !== 'dashboard' || !byId('admin-stats')) return;
+    state.scans = summary.recent || [];
+    const total = Number(summary.students.total) || 0;
+    const pending = Number(summary.pending) || 0;
+    byId('admin-stats').innerHTML = `<div class="stat-card"><span>Total students</span><b>${total}</b><small>In transport roster</small></div><div class="stat-card"><span>Eligible to board</span><b>${Math.max(0, total - pending)}</b><small>Fee status paid</small></div><div class="stat-card"><span>Fee pending</span><b>${pending}</b><small>Require fee follow-up</small></div><div class="stat-card"><span>Scans today</span><b>${Number(summary.todayScans) || 0}</b><small>Verification attempts</small></div>`;
+    await loadStudents();
+    drawAdminScans();
+    byId('last-updated').textContent = `Refreshed ${new Date().toLocaleTimeString()}`;
+  } catch (error) { showMessage(error.message, 'error'); }
 }
 async function loadStudents() {
-  const search=byId('student-search')?.value||'';
-  try { const data=await api(`/api/admin/students?search=${encodeURIComponent(search)}`); state.students=data.students||[]; drawStudents(); }
-  catch (error) { const target=byId('student-table'); if(target)target.innerHTML=`<p class="inline-error">${escapeHtml(error.message)}</p>`; }
+  const search = byId('student-search')?.value || '';
+  try { const data = await api(`/api/admin/students?search=${encodeURIComponent(search)}`); state.students = data.students || []; drawStudents(); }
+  catch (error) { const target = byId('student-table'); if (target) target.innerHTML = `<p class="inline-error">${escapeHtml(error.message)}</p>`; }
 }
 function drawStudents() {
-  const target=byId('student-table'); if(!target)return;
-  const rows=state.students.filter(student=>state.studentFilter==='all'||student.fee_status===state.studentFilter);
-  byId('roster-count').textContent=`${rows.length} shown · search returns up to 100`;
-  if(!rows.length){target.innerHTML='<div class="empty">No matching student records.</div>';return;}
-  target.innerHTML=`<table><thead><tr><th>Student</th><th>Roll number</th><th>Department / year</th><th>Bus / stop</th><th>Fee status</th><th>Amount due</th></tr></thead><tbody>${rows.map(s=>`<tr><td><b>${escapeHtml(s.full_name)}</b></td><td>${escapeHtml(s.roll_number)}</td><td>${escapeHtml(s.department)} · Year ${escapeHtml(s.year_of_study)}</td><td>${escapeHtml(s.bus_name||'—')}<small class="table-sub">${escapeHtml(s.stop_name||'')}</small></td><td>${resultBadge(s.fee_status)}</td><td>₹${Number(s.amount_due||0).toLocaleString('en-IN')}</td></tr>`).join('')}</tbody></table>`;
+  const target = byId('student-table'); if (!target) return;
+  const rows = state.students.filter(student => state.studentFilter === 'all' || student.fee_status === state.studentFilter);
+  byId('roster-count').textContent = `${rows.length} shown · search returns up to 100`;
+  if (!rows.length) { target.innerHTML = '<div class="empty">No matching student records.</div>'; return; }
+  target.innerHTML = `<table><thead><tr><th>Student</th><th>Roll number</th><th>Department / year</th><th>Bus / stop</th><th>Fee status</th><th>Amount due</th></tr></thead><tbody>${rows.map(s => `<tr><td><b>${escapeHtml(s.full_name)}</b></td><td>${escapeHtml(s.roll_number)}</td><td>${escapeHtml(s.department)} · Year ${escapeHtml(s.year_of_study)}</td><td>${escapeHtml(s.bus_name || '—')}<small class="table-sub">${escapeHtml(s.stop_name || '')}</small></td><td>${resultBadge(s.fee_status)}</td><td>₹${Number(s.amount_due || 0).toLocaleString('en-IN')}</td></tr>`).join('')}</tbody></table>`;
 }
 function drawAdminScans() {
-  const target=byId('admin-scans'); if(!target)return;
-  const rows=state.scans.filter(scan=>state.scanFilter==='all'||scan.result===state.scanFilter);
-  if(!rows.length){target.innerHTML='<div class="empty">No matching verification attempts.</div>';return;}
-  target.innerHTML=`<table><thead><tr><th>Time</th><th>QR / ID</th><th>Passenger</th><th>Type</th><th>Result</th></tr></thead><tbody>${rows.map(scan=>`<tr><td>${escapeHtml(dateTime(scan.created_at))}</td><td><b>${escapeHtml(scan.roll_number||'—')}</b></td><td>${escapeHtml(scan.staff_name||scan.student_name||'Not on record')}</td><td>${escapeHtml(scan.scan_type==='staff'?'Staff QR (8-digit)':scan.scan_type==='student'?'Student QR (6-digit)':scan.scan_type||'unknown')}</td><td>${resultBadge(scan.result)}</td></tr>`).join('')}</tbody></table>`;
+  const target = byId('admin-scans');
+  if (!target) return;
+  const statusFilter = state.scanFilter || 'all';
+  const typeFilter = state.scanTypeFilter || 'all';
+  const rows = (state.scans || []).filter(scan => {
+    const isStaff = scan.scan_type === 'staff' || !!scan.staff_name;
+    if (typeFilter === 'staff' && !isStaff) return false;
+    if (typeFilter === 'student' && isStaff) return false;
+    if (statusFilter !== 'all') {
+      if (statusFilter === 'Staff boarding recorded') {
+        if (!isStaff && !String(scan.result).toLowerCase().includes('staff')) return false;
+      } else if (scan.result !== statusFilter) {
+        return false;
+      }
+    }
+    return true;
+  });
+  if (!rows.length) {
+    target.innerHTML = '<div class="empty">No matching verification attempts.</div>';
+    return;
+  }
+  target.innerHTML = `<table><thead><tr><th>Time</th><th>QR / ID</th><th>Passenger</th><th>Type</th><th>Result</th></tr></thead><tbody>${rows.map(scan => {
+    const isStaff = scan.scan_type === 'staff' || !!scan.staff_name;
+    const name = scan.staff_name || scan.student_name || 'Not on record';
+    const typeLabel = isStaff ? 'Staff transit pass' : scan.scan_type === 'student' ? 'Student pass' : (scan.scan_type || 'Unknown');
+    return `<tr>
+      <td>${escapeHtml(dateTime(scan.created_at))}</td>
+      <td><b>${escapeHtml(scan.roll_number || '—')}</b></td>
+      <td>${escapeHtml(name)}</td>
+      <td><span class="pill ${isStaff ? 'pill-staff' : 'pill-student'}">${escapeHtml(typeLabel)}</span></td>
+      <td>${resultBadge(scan.result, isStaff)}</td>
+    </tr>`;
+  }).join('')}</tbody></table>`;
 }
-function resultBadge(result) {
-  const isSuccess = result === 'Eligible' || result === 'Paid' || String(result).toLowerCase().includes('staff') || String(result).toLowerCase().includes('recorded') || String(result).toLowerCase().includes('verified');
+function resultBadge(result, isStaff = false) {
+  const isStaffResult = isStaff || String(result).toLowerCase().includes('staff');
+  const isSuccess = result === 'Eligible' || result === 'Paid' || isStaffResult || String(result).toLowerCase().includes('recorded') || String(result).toLowerCase().includes('verified');
   const isPending = result === 'Fee Pending' || result === 'Pending';
   const kind = isSuccess ? 'success' : isPending ? 'pending' : 'unknown';
-  return `<span class="badge ${kind}">${escapeHtml(result)}</span>`;
+  const label = isStaffResult ? 'Staff verified · ₹30' : escapeHtml(result);
+  return `<span class="badge ${kind}">${label}</span>`;
 }
 
 async function renderStudent() {

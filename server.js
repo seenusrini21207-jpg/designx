@@ -379,7 +379,7 @@ app.post('/api/verify', async (req,res) => {
     await c.commit(); res.json(payload);
   } catch { await c.rollback().catch(()=>{}); res.status(503).json({result:'Unknown/Unable to Verify',error:'Unable to Verify — Try Again.'}); } finally {c.release();}
 });
-app.get('/api/staff/scans', requireRole('admin','bus_staff'), async (_req,res) => {
+app.get('/api/staff/scans', async (_req,res) => {
   try { const [rows]=await db.query('SELECT sr.id,sr.roll_number,sr.scan_type,s.full_name student_name,stf.full_name staff_name,sr.result,b.bus_name,sr.created_at FROM scan_records sr LEFT JOIN students s ON s.id=sr.student_id LEFT JOIN staff stf ON stf.id=sr.staff_id LEFT JOIN buses b ON b.id=sr.bus_id ORDER BY sr.created_at DESC LIMIT 50'); res.json({scans:rows}); } catch {res.status(503).json({error:'Verification history unavailable.'});}
 });
 app.get('/api/student/me', requireRole('student'), async (req,res) => {

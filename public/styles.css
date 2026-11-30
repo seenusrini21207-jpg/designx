@@ -156,6 +156,26 @@ body {
   color: var(--danger-text) !important;
   border-color: var(--danger-border) !important;
 }
+.pill.pill-staff, .pill-staff {
+  background: rgba(37, 99, 235, 0.12) !important;
+  color: #60a5fa !important;
+  border: 1px solid rgba(37, 99, 235, 0.3) !important;
+  border-radius: 9999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-block;
+}
+.pill.pill-student, .pill-student {
+  background: rgba(148, 163, 184, 0.1) !important;
+  color: #94a3b8 !important;
+  border: 1px solid rgba(148, 163, 184, 0.2) !important;
+  border-radius: 9999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-block;
+}
 .signed-in {
   font-size: 12px;
   color: var(--text-muted);

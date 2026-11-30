@@ -382,28 +382,49 @@ class InMemoryDB {
       return [[{ total: this.data.scan_records.length }], []];
     }
     if (upper.includes('SELECT SR.ID,SR.ROLL_NUMBER')) {
-      const recent = (this.data.scan_records || []).slice(0, 50).map(sr => {
+      const sorted = [...(this.data.scan_records || [])].sort((a, b) => {
+        const tA = new Date(a.created_at || 0).getTime();
+        const tB = new Date(b.created_at || 0).getTime();
+        if (tB !== tA) return tB - tA;
+        return (b.id || 0) - (a.id || 0);
+      });
+      const recent = sorted.slice(0, 50).map(sr => {
         let student_name = null;
         let staff_name = null;
+        const code = String(sr.roll_number || '').trim();
+        const isStaffFormat = /^\d{8}$/.test(code) || code.startsWith('STF') || sr.scan_type === 'staff';
+
         if (sr.staff_id) {
           const st = (this.data.staff || []).find(s => Number(s.id) === Number(sr.staff_id));
           if (st) staff_name = st.full_name;
-        } else if (sr.scan_type === 'staff') {
-          const st = (this.data.staff || []).find(s => String(s.staff_code) === String(sr.roll_number) || String(s.barcode) === String(sr.roll_number));
-          if (st) staff_name = st.full_name;
+        }
+        if (!staff_name && isStaffFormat) {
+          const st = (this.data.staff || []).find(s => 
+            String(s.staff_code || '').toUpperCase() === code.toUpperCase() || 
+            String(s.barcode || '') === code
+          );
+          if (st) {
+            staff_name = st.full_name;
+          } else if (/^\d{8}$/.test(code)) {
+            const num = parseInt(code, 10);
+            const suffix = String(num % 1000).padStart(3, '0');
+            const fb = (this.data.staff || []).find(s => s.staff_code === `STF${suffix}`);
+            if (fb) staff_name = fb.full_name;
+          }
         }
         if (sr.student_id) {
           const s = (this.data.students || []).find(stu => Number(stu.id) === Number(sr.student_id));
           if (s) student_name = s.full_name;
-        } else if (sr.scan_type === 'student') {
-          const s = (this.data.students || []).find(stu => String(stu.roll_number) === String(sr.roll_number));
+        } else if (sr.scan_type === 'student' || /^\d{6}$/.test(code)) {
+          const s = (this.data.students || []).find(stu => String(stu.roll_number) === code);
           if (s) student_name = s.full_name;
         }
         const bus = (this.data.buses || []).find(b => Number(b.id) === Number(sr.bus_id)) || (this.data.buses || [])[0];
+        const isStaff = sr.scan_type === 'staff' || !!staff_name || isStaffFormat;
         return {
           id: sr.id,
           roll_number: sr.roll_number,
-          scan_type: sr.scan_type,
+          scan_type: isStaff ? 'staff' : (sr.scan_type || 'student'),
           student_name,
           staff_name,
           result: sr.result,
