@@ -32,6 +32,14 @@ async function migrate() {
     if (!(await has('SELECT COUNT(*) total FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name=? AND index_name=?', ['announcements', 'idx_announcement_visibility']))) {
       await db.query('CREATE INDEX idx_announcement_visibility ON announcements (is_published,audience,expires_at)');
     }
+    const [[countRow]] = await db.query('SELECT COUNT(*) total FROM announcements');
+    if (Number(countRow.total) === 0) {
+      await db.execute(`INSERT INTO announcements (title, message, is_published, audience, expires_at) VALUES 
+        ('Campus Transit Schedule Active', 'All morning college bus routes depart on regular schedule across all campus routes.', TRUE, 'everyone', '2027-12-31 23:59:59.000'),
+        ('Semester Bus Pass Renewal Open', 'Annual bus fee balances can be paid through the student portal. Simulated payments update eligibility instantly.', TRUE, 'students', '2027-12-31 23:59:59.000'),
+        ('Staff Transit Daily Rate Active', 'Staff daily boarding rate is active at ₹30.00 per scan. Staff members can monitor boarding logs and dues in their portal.', TRUE, 'staff', '2027-12-31 23:59:59.000')`);
+      console.log('Inserted default sample announcements.');
+    }
     console.log('Announcement management schema ready.');
   } finally {
     await db.end();

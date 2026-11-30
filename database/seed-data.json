@@ -436,7 +436,35 @@
       "stop_name": "Metro Station"
     }
   ],
-  "announcements": [],
+  "announcements": [
+    {
+      "id": 1,
+      "title": "Campus Transit Schedule Active",
+      "message": "All morning college bus routes depart on regular schedule across all campus routes.",
+      "is_published": 1,
+      "audience": "everyone",
+      "created_at": "2026-11-20T08:00:00.000Z",
+      "expires_at": "2027-12-31T23:59:59.000Z"
+    },
+    {
+      "id": 2,
+      "title": "Semester Bus Pass Renewal Open",
+      "message": "Annual bus fee balances can be paid through the student portal. Simulated payments update eligibility instantly.",
+      "is_published": 1,
+      "audience": "students",
+      "created_at": "2026-11-21T09:00:00.000Z",
+      "expires_at": "2027-12-31T23:59:59.000Z"
+    },
+    {
+      "id": 3,
+      "title": "Staff Transit Daily Rate Active",
+      "message": "Staff daily boarding rate is active at ₹30.00 per scan. Staff members can monitor boarding logs and dues in their portal.",
+      "is_published": 1,
+      "audience": "staff",
+      "created_at": "2026-11-22T09:00:00.000Z",
+      "expires_at": "2027-12-31T23:59:59.000Z"
+    }
+  ],
   "payments": [],
   "scan_records": [
     {

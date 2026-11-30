@@ -110,7 +110,7 @@ function announcementInput(body, creating) {
   if(creating&&expiresAt<=Date.now()) return {error:'Expiry must be in the future.'};
   return {title,message,audience,expiresAt:new Date(expiresAt).toISOString().slice(0,23).replace('T',' ')};
 }
-app.get('/api/announcements',requireRole('student','staff_passenger'),async(req,res)=>{
+app.get('/api/announcements',requireRole('student','staff_passenger','bus_staff'),async(req,res)=>{
   res.set('Cache-Control','no-store');
   const audience=req.session.user.role==='student'?'students':'staff';
   try {const [announcements]=await db.execute("SELECT id,title,message,created_at,DATE_FORMAT(expires_at,'%Y-%m-%dT%H:%i:%s.%fZ') expires_at FROM announcements WHERE is_published=TRUE AND expires_at>UTC_TIMESTAMP(3) AND audience IN ('everyone',?) ORDER BY created_at DESC,id DESC",[audience]);res.json({announcements});}

@@ -146,7 +146,11 @@ function enterWorkspace(user) {
 }
 
 function drawTabs() {
-  const tabs=state.user.role==='admin' ? [['dashboard','Overview'],['admin-requests','Registration requests'],['admin-test','QR Scanner'],['admin-staff','Staff fees'],['admin-announcements','Announcements']] : ['bus_staff','public_guest'].includes(state.user.role) ? [['verify','QR Scanner']] : state.user.role==='staff_passenger' ? [['staff-info','My staff fees'],['announcements','Announcements']] : [['overview','My fees'],['announcements','Announcements']];
+  const tabs=state.user.role==='admin' ? [['dashboard','Overview'],['admin-requests','Registration requests'],['admin-test','QR Scanner'],['admin-staff','Staff fees'],['admin-announcements','Announcements']] : 
+  state.user.role==='bus_staff' ? [['verify','QR Scanner'],['announcements','Announcements']] : 
+  state.user.role==='public_guest' ? [['verify','QR Scanner']] : 
+  state.user.role==='staff_passenger' ? [['staff-info','My staff fees'],['announcements','Announcements']] : 
+  [['overview','My fees'],['announcements','Announcements']];
   byId('role-nav').innerHTML=tabs.map(([id,label])=>`<button type="button" class="tab ${state.tab===id?'active':''}" data-tab="${id}">${label}</button>`).join('');
   byId('role-nav').classList.toggle('hidden',tabs.length<=1);
   byId('role-nav').querySelectorAll('[data-tab]').forEach(button=>button.addEventListener('click',()=>{stopScanner();state.tab=button.dataset.tab;if(state.user.role==='admin')byId('page-title').textContent=state.tab==='dashboard'?'Transport overview':state.tab==='admin-staff'?'Staff fees':state.tab==='admin-requests'?'Registration requests':state.tab==='admin-announcements'?'Announcements':'QR Code Scanner';else byId('page-title').textContent=state.tab==='announcements'?'Announcements':state.user.role==='student'?'My transport':['bus_staff','public_guest'].includes(state.user.role)?'QR Code Scanner':'Staff transport account';drawTabs();renderTab();}));
@@ -155,7 +159,7 @@ function drawTabs() {
 function renderTab() {
   stopScanner(); hideMessage();
   if (state.poll) { clearInterval(state.poll); state.poll = null; }
-  if (state.tab==='announcements' && ['student','staff_passenger'].includes(state.user.role)) return renderAudienceAnnouncements();
+  if (state.tab==='announcements' && ['student','staff_passenger','bus_staff'].includes(state.user.role)) return renderAudienceAnnouncements();
   if (state.user.role==='student') return renderStudent();
   if (state.user.role==='staff_passenger') return renderStaffPortal();
   if (state.user.role==='admin' && state.tab==='admin-staff') return renderAdminStaff();
@@ -169,6 +173,22 @@ function renderTab() {
 
 const announcementAudienceLabel = value => ({everyone:'Everyone',students:'Students only',staff:'Staff only'}[value]||value);
 function localDateTimeValue(value) { const date=new Date(value);return Number.isNaN(date.valueOf())?'':new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16); }
+
+function renderAnnouncementsBanner(announcements) {
+  if (!announcements || !announcements.length) return '';
+  const first = announcements[0];
+  return `<section class="announcement-banner">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:8px;">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <span class="announcement-badge">Notice</span>
+        <h3 style="margin:0;font-size:15px;color:#fff;">${escapeHtml(first.title)}</h3>
+      </div>
+      <button type="button" class="button ghost small banner-view-announcements" style="white-space:nowrap;padding:4px 10px;font-size:12px;">All notices (${announcements.length}) →</button>
+    </div>
+    <p class="announcement-message" style="margin:4px 0 8px 0;color:#cbd5e1;font-size:13px;line-height:1.5;">${escapeHtml(first.message)}</p>
+    <div class="announcement-dates"><span>Published ${escapeHtml(dateTime(first.created_at))}</span> · <span>Expires ${escapeHtml(dateTime(first.expires_at))}</span></div>
+  </section>`;
+}
 async function renderAudienceAnnouncements() {
   workspace.innerHTML='<section class="card data-card announcement-section"><div class="section-head"><div><div class="eyebrow">UPDATES</div><h2>Announcements</h2></div></div><div class="empty">Loading announcements…</div></section>';
   const section=workspace.firstElementChild;
@@ -1286,8 +1306,13 @@ async function renderAdminStaff() {
 async function renderStaffPortalData() {
   workspace.innerHTML='<section class="card">Loading your staff account…</section>';
   try {
-    const d=await api('/api/staff-passenger/me'),s=d.staff,t=d.totals,balance=Math.max(0,Number(t.charges)-Number(t.payments));
-    workspace.innerHTML=`<section class="student-hero card">
+    const [d, annData] = await Promise.all([
+      api('/api/staff-passenger/me'),
+      api('/api/announcements').catch(() => ({ announcements: [] }))
+    ]);
+    const s=d.staff,t=d.totals,balance=Math.max(0,Number(t.charges)-Number(t.payments));
+    const bannerHtml = renderAnnouncementsBanner(annData?.announcements || []);
+    workspace.innerHTML=`${bannerHtml}<section class="student-hero card">
       <div class="eyebrow">STAFF PASSENGER · TRANSIT ACCOUNT</div>
       <h2>${escapeHtml(s.full_name)}</h2>
       <p class="muted">${escapeHtml(s.barcode ? `${s.barcode} · ${s.staff_code}` : s.staff_code)} · ${escapeHtml(s.department)}</p>
@@ -1315,6 +1340,12 @@ async function renderStaffPortalData() {
       <div class="section-head"><div><div class="eyebrow">MONTHLY SUMMARY</div><h2>Monthly usage</h2></div></div>
       ${historyTable('Monthly charges', (d.monthly || []).map(x => ({ date: x.month, amount: x.charges, reference: `${x.chargeable_days} boarding scans` })))}
     </section>`;
+    workspace.querySelector('.banner-view-announcements')?.addEventListener('click', () => {
+      state.tab = 'announcements';
+      byId('page-title').textContent = 'Announcements';
+      drawTabs();
+      renderTab();
+    });
     byId('staff-payment').addEventListener('submit',async e=>{
       e.preventDefault();
       const f=e.currentTarget,b=f.querySelector('button');
@@ -1458,7 +1489,20 @@ async function renderRegistrationRequests() {
 }
 async function renderStudentData() {
   workspace.innerHTML='<section class="card">Loading your annual fee account…</section>';
-  try {const d=await api('/api/student/me'),s=d.student,due=Number(s.amount_due||0);workspace.innerHTML=`<section class="student-hero card"><div class="eyebrow">ANNUAL TRANSPORT FEE</div><h2>${escapeHtml(s.full_name)}</h2><section class="academic-details"><h3>Academic information</h3><div class="student-details"><div><span>Roll number</span><b>${escapeHtml(s.roll_number)}</b></div><div><span>Department</span><b>${escapeHtml(s.department)}</b></div><div><span>Year of study</span><b>${escapeHtml(s.year_of_study)}</b></div></div></section><div class="student-details"><div><span>Annual fee</span><b>₹${Number(s.annual_fee).toLocaleString('en-IN',{minimumFractionDigits:2})}</b></div><div><span>Paid</span><b>₹${Number(s.amount_paid).toLocaleString('en-IN',{minimumFractionDigits:2})}</b></div><div><span>Outstanding</span><b>₹${due.toLocaleString('en-IN',{minimumFractionDigits:2})}</b></div><div><span>Status</span><b>${escapeHtml(s.fee_status)}</b></div></div><form id="student-payment" class="payment-form"><label>Simulated payment (up to ₹${due.toFixed(2)})<input name="amount" type="number" min="0.01" max="${due}" step="0.01" required ${due<=0?'disabled':''}></label><button class="button primary" ${due<=0?'disabled':''}>Make simulated payment</button><small>Demonstration only. No real money is transferred.</small></form></section>${historyTable('Payment history',d.payments.map(x=>({date:x.created_at,amount:x.amount,reference:`${x.reference} · ${x.status}`})))}`;
+  try {
+    const [d, annData] = await Promise.all([
+      api('/api/student/me'),
+      api('/api/announcements').catch(() => ({ announcements: [] }))
+    ]);
+    const s=d.student,due=Number(s.amount_due||0);
+    const bannerHtml = renderAnnouncementsBanner(annData?.announcements || []);
+    workspace.innerHTML=`${bannerHtml}<section class="student-hero card"><div class="eyebrow">ANNUAL TRANSPORT FEE</div><h2>${escapeHtml(s.full_name)}</h2><section class="academic-details"><h3>Academic information</h3><div class="student-details"><div><span>Roll number</span><b>${escapeHtml(s.roll_number)}</b></div><div><span>Department</span><b>${escapeHtml(s.department)}</b></div><div><span>Year of study</span><b>${escapeHtml(s.year_of_study)}</b></div></div></section><div class="student-details"><div><span>Annual fee</span><b>₹${Number(s.annual_fee).toLocaleString('en-IN',{minimumFractionDigits:2})}</b></div><div><span>Paid</span><b>₹${Number(s.amount_paid).toLocaleString('en-IN',{minimumFractionDigits:2})}</b></div><div><span>Outstanding</span><b>₹${due.toLocaleString('en-IN',{minimumFractionDigits:2})}</b></div><div><span>Status</span><b>${escapeHtml(s.fee_status)}</b></div></div><form id="student-payment" class="payment-form"><label>Simulated payment (up to ₹${due.toFixed(2)})<input name="amount" type="number" min="0.01" max="${due}" step="0.01" required ${due<=0?'disabled':''}></label><button class="button primary" ${due<=0?'disabled':''}>Make simulated payment</button><small>Demonstration only. No real money is transferred.</small></form></section>${historyTable('Payment history',d.payments.map(x=>({date:x.created_at,amount:x.amount,reference:`${x.reference} · ${x.status}`})))}`;
+    workspace.querySelector('.banner-view-announcements')?.addEventListener('click', () => {
+      state.tab = 'announcements';
+      byId('page-title').textContent = 'Announcements';
+      drawTabs();
+      renderTab();
+    });
     byId('student-payment').addEventListener('submit',async e=>{e.preventDefault();const f=e.currentTarget,b=f.querySelector('button');b.disabled=true;try{const p=await api('/api/student/payment',{method:'POST',body:JSON.stringify({amount:Number(f.amount.value),requestKey:crypto.randomUUID()})});showMessage(`Simulated payment recorded. Receipt: ${p.payment.reference}. No real money was transferred.`,'success');renderStudent();}catch(err){showMessage(err.message,'error');b.disabled=false;}});
   }catch(e){workspace.innerHTML=`<section class="card inline-error">${escapeHtml(e.message)}</section>`;}
 }

@@ -56,7 +56,9 @@ class InMemoryDB {
     this.data = JSON.parse(JSON.stringify(seedData));
     if (!this.data.announcements || !this.data.announcements.length) {
       this.data.announcements = [
-        { id: 1, title: 'CampusRide Fleet Live', message: 'College bus boarding gate active across all campus routes.', is_published: 1, audience: 'everyone', created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 8640000000).toISOString() }
+        { id: 1, title: 'Campus Transit Schedule Active', message: 'All morning college bus routes depart on regular schedule across all campus routes.', is_published: 1, audience: 'everyone', created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 8640000000).toISOString() },
+        { id: 2, title: 'Semester Bus Pass Renewal Open', message: 'Annual bus fee balances can be paid through the student portal. Simulated payments update eligibility instantly.', is_published: 1, audience: 'students', created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 8640000000).toISOString() },
+        { id: 3, title: 'Staff Transit Daily Rate Active', message: 'Staff daily boarding rate is active at ₹30.00 per scan. Staff members can monitor boarding logs and dues in their portal.', is_published: 1, audience: 'staff', created_at: new Date().toISOString(), expires_at: new Date(Date.now() + 8640000000).toISOString() }
       ];
     }
     if (!this.data.registration_requests) this.data.registration_requests = [];
@@ -81,6 +83,7 @@ class InMemoryDB {
           if (!this.data.staff_payments) this.data.staff_payments = [];
           if (!this.data.scan_records) this.data.scan_records = [];
           if (!this.data.payments) this.data.payments = [];
+          if (!this.data.announcements) this.data.announcements = [];
         }
       } catch (_) {}
     }
@@ -336,11 +339,110 @@ class InMemoryDB {
     }
 
     // 11. Announcements
-    if (upper.includes('FROM ANNOUNCEMENTS')) {
-      return [this.data.announcements.map(a => ({
-        ...a,
-        expires_at: a.expires_at || new Date(Date.now() + 8640000000).toISOString()
+    // 11a. INSERT INTO announcements (title,message,is_published,audience,expires_at) VALUES (?,?,TRUE,?,?)
+    if (upper.startsWith('INSERT INTO ANNOUNCEMENTS')) {
+      const title = String(params[0] || '').trim();
+      const message = String(params[1] || '').trim();
+      const audience = String(params[2] || 'everyone');
+      const rawExpires = params[3];
+      const expires_at = rawExpires ? new Date(rawExpires).toISOString() : new Date(Date.now() + 86400000 * 365).toISOString();
+      const newId = (this.data.announcements.reduce((max, a) => Math.max(max, Number(a.id) || 0), 0) || 0) + 1;
+      const now = new Date().toISOString();
+      const newAnnouncement = {
+        id: newId,
+        title,
+        message,
+        is_published: 1,
+        audience,
+        expires_at,
+        created_at: now,
+        updated_at: now
+      };
+      this.data.announcements.push(newAnnouncement);
+      this.save();
+      return [{ affectedRows: 1, insertId: newId }, []];
+    }
+
+    // 11b. UPDATE announcements SET title=?,message=?,audience=?,expires_at=?,is_published=TRUE WHERE id=?
+    if (upper.startsWith('UPDATE ANNOUNCEMENTS')) {
+      const title = String(params[0] || '').trim();
+      const message = String(params[1] || '').trim();
+      const audience = String(params[2] || 'everyone');
+      const rawExpires = params[3];
+      const expires_at = rawExpires ? new Date(rawExpires).toISOString() : new Date(Date.now() + 86400000 * 365).toISOString();
+      const targetId = Number(params[params.length - 1]);
+      const ann = this.data.announcements.find(a => Number(a.id) === targetId);
+      if (ann) {
+        ann.title = title;
+        ann.message = message;
+        ann.audience = audience;
+        ann.expires_at = expires_at;
+        ann.is_published = 1;
+        ann.updated_at = new Date().toISOString();
+        this.save();
+        return [{ affectedRows: 1 }, []];
+      }
+      return [{ affectedRows: 0 }, []];
+    }
+
+    // 11c. DELETE FROM announcements WHERE id=?
+    if (upper.startsWith('DELETE FROM ANNOUNCEMENTS')) {
+      const targetId = Number(params[0]);
+      const initialLen = this.data.announcements.length;
+      this.data.announcements = this.data.announcements.filter(a => Number(a.id) !== targetId);
+      const affectedRows = initialLen - this.data.announcements.length;
+      if (affectedRows > 0) this.save();
+      return [{ affectedRows }, []];
+    }
+
+    // 11d. Check announcement existence by id: SELECT id FROM announcements WHERE id=?
+    if (upper.includes('FROM ANNOUNCEMENTS') && upper.includes('WHERE ID=')) {
+      const targetId = Number(params[0]);
+      const a = (this.data.announcements || []).find(x => Number(x.id) === targetId);
+      return [a ? [{ id: a.id }] : [], []];
+    }
+
+    // 11e. Audience-filtered announcements for students / staff:
+    // SELECT id,title,message,created_at,DATE_FORMAT(expires_at,'%Y-%m-%dT%H:%i:%s.%fZ') expires_at FROM announcements WHERE is_published=TRUE AND expires_at>UTC_TIMESTAMP(3) AND audience IN ('everyone',?) ORDER BY created_at DESC,id DESC
+    if (upper.includes('FROM ANNOUNCEMENTS') && upper.includes('AUDIENCE IN')) {
+      const targetAudience = params && params[0] ? String(params[0]) : null;
+      const now = Date.now();
+      const valid = (this.data.announcements || []).filter(a => {
+        if (!a.is_published) return false;
+        const exp = a.expires_at ? new Date(a.expires_at).getTime() : Infinity;
+        if (exp <= now) return false;
+        if (targetAudience && !['everyone', targetAudience].includes(a.audience)) return false;
+        return true;
+      });
+      valid.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0) || (Number(b.id || 0) - Number(a.id || 0)));
+      return [valid.map(a => ({
+        id: a.id,
+        title: a.title,
+        message: a.message,
+        created_at: a.created_at,
+        expires_at: a.expires_at
       })), []];
+    }
+
+    // 11f. Admin announcements list (all announcements, including expired flag):
+    if (upper.includes('FROM ANNOUNCEMENTS')) {
+      const now = Date.now();
+      const all = [...(this.data.announcements || [])];
+      all.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0) || (Number(b.id || 0) - Number(a.id || 0)));
+      return [all.map(a => {
+        const exp = a.expires_at ? new Date(a.expires_at).getTime() : Infinity;
+        return {
+          id: a.id,
+          title: a.title,
+          message: a.message,
+          audience: a.audience || 'everyone',
+          is_published: a.is_published ? 1 : 0,
+          created_at: a.created_at,
+          expires_at: a.expires_at || new Date(Date.now() + 8640000000).toISOString(),
+          updated_at: a.updated_at || a.created_at,
+          expired: exp <= now ? 1 : 0
+        };
+      }), []];
     }
 
     // 12. Routes
