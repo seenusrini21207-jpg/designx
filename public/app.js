@@ -6,8 +6,18 @@ const workspace = byId('workspace-content');
 const state = { user:null, tab:'overview', reader:null, scanControls:null, scanTimer:null, poll:null, students:[], scans:[], scanFilter:'all', studentFilter:'all', searchTimer:null, verifying:false, scannerPaused:false, cameraMode:'esp32', esp32Timer:null, esp32Active:false, autoScan:true, lastScannedCode:null, lastScanTimestamp:0 };
 
 async function api(url, options = {}) {
-  const response = await fetch(url, { credentials:'same-origin', ...options, headers:{ ...(options.body ? {'Content-Type':'application/json'} : {}), ...(options.headers || {}) } });
+  const token = localStorage.getItem('campus_token');
+  const response = await fetch(url, {
+    credentials:'same-origin',
+    ...options,
+    headers:{
+      ...(token ? { 'X-Campus-Session': token, 'Authorization': `Bearer ${token}` } : {}),
+      ...(options.body && typeof options.body === 'string' ? {'Content-Type':'application/json'} : {}),
+      ...(options.headers || {})
+    }
+  });
   const data = await response.json().catch(() => ({}));
+  if (data.token) localStorage.setItem('campus_token', data.token);
   if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);
   return data;
 }
@@ -104,6 +114,7 @@ document.addEventListener('click',event=>{const button=event.target.closest('.de
 
 byId('logout-button').addEventListener('click', async () => {
   stopScanner(); clearInterval(state.poll); state.user=null;
+  localStorage.removeItem('campus_token');
   try { await api('/api/logout',{method:'POST'}); } catch { /* Clear the local screen even if the server went away. */ }
   byId('logout-button').classList.add('hidden'); byId('signed-in-as').classList.add('hidden');
   byId('top-public-scanner')?.classList.remove('hidden');

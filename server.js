@@ -18,18 +18,58 @@ const {
   BinaryBitmap,
   HybridBinarizer
 } = require('@zxing/library');
+const crypto = require('crypto');
 const db = require('./db');
 const httpsMode = process.argv.includes('--https');
+
+const SESSION_SECRET = process.env.SESSION_SECRET || 'campus-bus-transit-jwt-secret-key-2026';
+
+function createSessionToken(user) {
+  const payload = Buffer.from(JSON.stringify(user)).toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifySessionToken(token) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
+  const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  if (sig !== expectedSig) return null;
+  try {
+    return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+  } catch (_) {
+    return null;
+  }
+}
 
 const app = express();
 app.use(express.raw({ type: ['image/jpeg', 'image/*'], limit: '15mb' }));
 app.use(express.json({ limit: '20kb' }));
 app.use(session({
-  secret: process.env.SESSION_SECRET || 'local-demo-change-this-secret',
+  secret: SESSION_SECRET,
   resave: false,
   saveUninitialized: false,
   cookie: { httpOnly: true, sameSite: 'lax', secure: httpsMode, maxAge: 8 * 60 * 60 * 1000 }
 }));
+
+// Stateless cross-lambda session hydration
+app.use((req, res, next) => {
+  if (!req.session) req.session = {};
+  if (!req.session.user) {
+    const cookieHeader = req.headers.cookie || '';
+    const match = cookieHeader.match(/(?:^|;\s*)campus_session=([^;]+)/);
+    const token = match ? match[1] : (req.headers.authorization?.replace(/^Bearer\s+/i, '') || req.headers['x-campus-session']);
+    if (token) {
+      const verified = verifySessionToken(token);
+      if (verified && verified.role) {
+        req.session.user = verified;
+      }
+    }
+  }
+  next();
+});
 
 app.get('/api/health', async (_req, res) => {
   try {
@@ -140,7 +180,12 @@ app.post('/api/login', async (req, res) => {
     if (selectedRole && selectedRole!==rows[0].role) return res.status(403).json({ error: 'The selected role does not match this account.' });
     if (!['admin','student','staff_passenger'].includes(rows[0].role)) return res.status(403).json({error:'This account type cannot sign in here.'});
     const authenticatedUser = { id: rows[0].id, username: rows[0].username, role: rows[0].role, studentId: rows[0].student_id, staffId: rows[0].staff_id };
-    req.session.regenerate(error=>{if(error)return res.status(503).json({error:'Could not start a secure sign-in session.'});req.session.user=authenticatedUser;req.session.save(saveError=>{if(saveError)return res.status(503).json({error:'Could not save the sign-in session.'});res.json({user:authenticatedUser});});});
+    const token = createSessionToken(authenticatedUser);
+    res.setHeader('Set-Cookie', `campus_session=${token}; Path=/; SameSite=Lax; HttpOnly; Max-Age=28800`);
+    req.session.user = authenticatedUser;
+    req.session.save(() => {
+      res.json({ user: authenticatedUser, token });
+    });
   } catch { res.status(503).json({ error: 'Sign-in service unavailable. Ask an admin to check the database.' }); }
 });
 app.get('/api/admin/registration-requests',requireRole('admin'),async(req,res)=>{try{const search=`%${String(req.query.search||'').slice(0,80)}%`,status=String(req.query.status||'all'),role=String(req.query.role||'all');const allowed=['all','Pending','Approved','Rejected'];if(!allowed.includes(status)||!['all','student','staff_passenger'].includes(role))return res.status(400).json({error:'Invalid request filter.'});const [requests]=await db.execute(`SELECT rr.id,rr.role,rr.username,rr.full_name,rr.department,rr.phone,rr.address,rr.year_of_study,rr.preferred_route_id,rr.status,rr.rejection_reason,rr.created_at,r.route_name FROM registration_requests rr LEFT JOIN routes r ON r.id=rr.preferred_route_id WHERE (rr.username LIKE ? OR rr.full_name LIKE ?) AND (?='all' OR rr.status=?) AND (?='all' OR rr.role=?) ORDER BY rr.created_at DESC`,[search,search,status,status,role,role]);for(const r of requests){if(r.role==='student'){const [matches]=await db.execute('SELECT roll_number id,full_name,department,year_of_study details FROM students WHERE roll_number=? OR full_name LIKE ? LIMIT 5',[r.username,`%${r.full_name}%`]);r.existing_records=matches;}else{const [matches]=await db.execute('SELECT staff_code id,full_name,department,daily_transport_rate details FROM staff WHERE staff_code=? OR barcode=? OR full_name LIKE ? LIMIT 5',[r.username,r.username,`%${r.full_name}%`]);r.existing_records=matches;}}const [routes]=await db.query('SELECT id,route_name FROM routes ORDER BY route_name');const [buses]=await db.query('SELECT id,bus_name,registration_no FROM buses ORDER BY bus_name');const [stops]=await db.query('SELECT id,route_id,stop_name FROM stops ORDER BY stop_name');res.json({requests,routes,buses,stops});}catch(e){console.error(e);res.status(503).json({error:'Registration requests unavailable.'});}});
@@ -201,8 +246,16 @@ app.post('/api/admin/registration-requests/:id/decision',requireRole('admin'),as
     c.release();
   }
 });
-app.post('/api/logout', (req,res) => req.session.destroy(() => res.json({ ok: true })));
-app.get('/api/me', (req,res) => res.json({ user: req.session.user || null }));
+app.post('/api/logout', (req, res) => {
+  res.setHeader('Set-Cookie', 'campus_session=; Path=/; SameSite=Lax; HttpOnly; Max-Age=0');
+  req.session?.destroy?.(() => {});
+  res.json({ ok: true });
+});
+app.get('/api/me', (req, res) => {
+  if (!req.session?.user) return res.json({ user: null });
+  const token = createSessionToken(req.session.user);
+  res.json({ user: req.session.user, token });
+});
 app.post('/api/verify-old', requireRole('admin','bus_staff'), async (req,res) => {
   const roll = String(req.body?.rollNumber || '').trim();
   if (!/^\d{6}$/.test(roll)) return res.status(400).json({ error: 'Enter a six-digit numeric roll number.' });
