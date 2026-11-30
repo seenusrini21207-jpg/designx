@@ -5,6 +5,7 @@ const InMemoryDB = require('./database/in-memory-db');
 
 let pool = null;
 let inMemoryInstance = null;
+let mockFallbackActive = false;
 
 function getInMemory() {
   if (!inMemoryInstance) {
@@ -37,14 +38,24 @@ if (hasRemoteConfig) {
 
 const dbWrapper = {
   get isMock() {
-    return !pool;
+    return !pool || mockFallbackActive;
+  },
+  syncOps(ops) {
+    if (!pool || mockFallbackActive) return getInMemory().syncOps(ops);
+  },
+  exportOps() {
+    if (!pool || mockFallbackActive) return getInMemory().exportOps();
+    return [];
   },
   async query(sql, params = []) {
     if (pool) {
       try {
-        return await pool.query(sql, params);
+        const res = await pool.query(sql, params);
+        mockFallbackActive = false;
+        return res;
       } catch (err) {
         if (['ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'PROTOCOL_CONNECTION_LOST'].includes(err.code)) {
+          mockFallbackActive = true;
           return await getInMemory().query(sql, params);
         }
         throw err;
@@ -55,9 +66,12 @@ const dbWrapper = {
   async execute(sql, params = []) {
     if (pool) {
       try {
-        return await pool.execute(sql, params);
+        const res = await pool.execute(sql, params);
+        mockFallbackActive = false;
+        return res;
       } catch (err) {
         if (['ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'PROTOCOL_CONNECTION_LOST'].includes(err.code)) {
+          mockFallbackActive = true;
           return await getInMemory().execute(sql, params);
         }
         throw err;
@@ -68,9 +82,12 @@ const dbWrapper = {
   async getConnection() {
     if (pool) {
       try {
-        return await pool.getConnection();
+        const conn = await pool.getConnection();
+        mockFallbackActive = false;
+        return conn;
       } catch (err) {
         if (['ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'PROTOCOL_CONNECTION_LOST'].includes(err.code)) {
+          mockFallbackActive = true;
           return await getInMemory().getConnection();
         }
         throw err;

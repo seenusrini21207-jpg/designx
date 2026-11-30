@@ -7,15 +7,21 @@ const state = { user:null, tab:'overview', reader:null, scanControls:null, scanT
 
 async function api(url, options = {}) {
   const token = localStorage.getItem('campus_token');
+  const campusState = localStorage.getItem('campus_state');
   const response = await fetch(url, {
     credentials:'same-origin',
     ...options,
     headers:{
       ...(token ? { 'X-Campus-Session': token, 'Authorization': `Bearer ${token}` } : {}),
+      ...(campusState ? { 'X-Campus-State': campusState } : {}),
       ...(options.body && typeof options.body === 'string' ? {'Content-Type':'application/json'} : {}),
       ...(options.headers || {})
     }
   });
+  const syncHeader = response.headers && (response.headers.get('x-campus-state') || response.headers.get('X-Campus-State'));
+  if (syncHeader) {
+    try { localStorage.setItem('campus_state', syncHeader); } catch {}
+  }
   const data = await response.json().catch(() => ({}));
   if (data.token) localStorage.setItem('campus_token', data.token);
   if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);
@@ -417,7 +423,9 @@ async function submitVerification(event) {
   try {
     const result = await api('/api/verify', { method: 'POST', body: JSON.stringify({ id: value }) });
     renderVerificationResult(result);
-    if (state.user?.role === 'bus_staff') refreshScans();
+    refreshScans();
+    refreshAdmin();
+    if (state.tab === 'admin-staff') renderAdminStaff();
   } catch (error) {
     showResult('Unable to Verify — Manual Review Required', `${error.message} Check the server/database or ask an admin to review.`, 'unknown');
   } finally {
@@ -495,6 +503,22 @@ function renderVerificationResult(data) {
   if (student) detail += ` · Passenger: ${student.full_name || student.name} · Roll: ${student.roll_number || student.roll}${student.bus_name || student.bus ? ` · Bus: ${student.bus_name || student.bus}` : ''}${student.stop_name || student.stop ? ` · Stop: ${student.stop_name || student.stop}` : ''}`;
   const time = data.createdAt ? `· Logged ${dateTime(data.createdAt)}` : '· Attempt saved';
   showResult(title, `${detail} ${time}`, kind);
+
+  // Instantly reflect student/general scan in live history tables
+  const instantStudent = {
+    id: Date.now(),
+    roll_number: scannedVal || student?.roll_number || '—',
+    scan_type: 'student',
+    staff_name: null,
+    student_name: student ? (student.full_name || student.name) : (data.notOnRecord ? 'Not on record' : null),
+    result: data.result || (data.notOnRecord ? 'Unknown' : 'Eligible'),
+    created_at: new Date().toISOString()
+  };
+  state.scans = [instantStudent, ...(state.scans || [])];
+  if (byId('scan-history')) drawScans();
+  if (byId('admin-scans')) drawAdminScans();
+  refreshScans();
+  refreshAdmin();
 }
 
 let refreshTimer = null;

@@ -19,6 +19,7 @@ const {
   HybridBinarizer
 } = require('@zxing/library');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const db = require('./db');
 const httpsMode = process.argv.includes('--https');
 
@@ -44,6 +45,37 @@ function verifySessionToken(token) {
   }
 }
 
+function encodeSyncState(ops) {
+  if (!Array.isArray(ops) || !ops.length) return '';
+  try {
+    const compressed = zlib.deflateRawSync(Buffer.from(JSON.stringify(ops), 'utf8')).toString('base64url');
+    const sig = crypto.createHmac('sha256', SESSION_SECRET).update(compressed).digest('base64url');
+    const token = `${compressed}.${sig}`;
+    if (token.length > 14000) return '';
+    return token;
+  } catch (_) {
+    return '';
+  }
+}
+
+function decodeSyncState(token) {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
+  const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) return null;
+  try {
+    const raw = zlib.inflateRawSync(Buffer.from(payload, 'base64url')).toString('utf8');
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 const app = express();
 app.use(express.raw({ type: ['image/jpeg', 'image/*'], limit: '15mb' }));
 app.use(express.json({ limit: '20kb' }));
@@ -57,16 +89,38 @@ app.use(session({
 // Stateless cross-lambda session hydration
 app.use((req, res, next) => {
   if (!req.session) req.session = {};
-  if (!req.session.user) {
-    const cookieHeader = req.headers.cookie || '';
-    const match = cookieHeader.match(/(?:^|;\s*)campus_session=([^;]+)/);
-    const token = match ? match[1] : (req.headers.authorization?.replace(/^Bearer\s+/i, '') || req.headers['x-campus-session']);
-    if (token) {
-      const verified = verifySessionToken(token);
-      if (verified && verified.role) {
-        req.session.user = verified;
-      }
+  const headerToken = req.headers['x-campus-session'] || req.headers.authorization?.replace(/^Bearer\s+/i, '');
+  const cookieHeader = req.headers.cookie || '';
+  const match = cookieHeader.match(/(?:^|;\s*)campus_session=([^;]+)/);
+  const token = headerToken || (match ? match[1] : null);
+  if (token) {
+    const verified = verifySessionToken(token);
+    if (verified && verified.role) {
+      req.session.user = verified;
     }
+  }
+  next();
+});
+
+// Stateless cross-lambda DB state synchronization for serverless demo mode
+app.use('/api', (req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.setHeader('Access-Control-Expose-Headers', 'X-Campus-State');
+  if (db.isMock) {
+    const incomingSync = req.headers['x-campus-state'];
+    if (incomingSync) {
+      const ops = decodeSyncState(incomingSync);
+      if (ops) db.syncOps(ops);
+    }
+    const origJson = res.json.bind(res);
+    res.json = (body) => {
+      if (db.isMock && !res.headersSent) {
+        const outOps = db.exportOps();
+        const syncToken = encodeSyncState(outOps);
+        if (syncToken) res.setHeader('X-Campus-State', syncToken);
+      }
+      return origJson(body);
+    };
   }
   next();
 });
@@ -380,7 +434,7 @@ app.post('/api/verify', async (req,res) => {
   } catch { await c.rollback().catch(()=>{}); res.status(503).json({result:'Unknown/Unable to Verify',error:'Unable to Verify — Try Again.'}); } finally {c.release();}
 });
 app.get('/api/staff/scans', async (_req,res) => {
-  try { const [rows]=await db.query('SELECT sr.id,sr.roll_number,sr.scan_type,s.full_name student_name,stf.full_name staff_name,sr.result,b.bus_name,sr.created_at FROM scan_records sr LEFT JOIN students s ON s.id=sr.student_id LEFT JOIN staff stf ON stf.id=sr.staff_id LEFT JOIN buses b ON b.id=sr.bus_id ORDER BY sr.created_at DESC LIMIT 50'); res.json({scans:rows}); } catch {res.status(503).json({error:'Verification history unavailable.'});}
+  try { const [rows]=await db.query('SELECT sr.id,sr.roll_number,sr.scan_type,s.full_name student_name,stf.full_name staff_name,stf.daily_transport_rate,sr.result,b.bus_name,sr.created_at FROM scan_records sr LEFT JOIN students s ON s.id=sr.student_id LEFT JOIN staff stf ON stf.id=sr.staff_id LEFT JOIN buses b ON b.id=sr.bus_id ORDER BY sr.created_at DESC, sr.id DESC LIMIT 50'); res.json({scans:rows}); } catch {res.status(503).json({error:'Verification history unavailable.'});}
 });
 app.get('/api/student/me', requireRole('student'), async (req,res) => {
   try { const sid=req.session.user.studentId; const [rows]=await db.execute('SELECT s.id,s.roll_number,s.full_name,s.department,s.year_of_study,s.annual_fee,s.amount_paid,s.fee_status,s.amount_due,b.bus_name,st.stop_name FROM students s LEFT JOIN buses b ON b.id=s.bus_id LEFT JOIN stops st ON st.id=s.stop_id WHERE s.id=?',[sid]); if(!rows[0])return res.status(404).json({error:'Student record not found.'}); const [payments]=await db.execute('SELECT id,amount,status,reference,created_at FROM payments WHERE student_id=? ORDER BY created_at DESC',[sid]).catch(()=>[[]]); res.json({student:rows[0],payments}); } catch {res.status(503).json({error:'Student details unavailable.'});}
@@ -419,15 +473,15 @@ app.post('/api/staff-passenger/payment', requireRole('staff_passenger'), async (
     const ref=`STF-${require('crypto').randomUUID()}`;const [saved]=await c.execute("INSERT INTO staff_payments (staff_id,amount,status,reference,request_key,method) VALUES (?,?,'Simulated',?,?,'SIMULATED')",[sid,amount,ref,key]);await c.commit();res.json({payment:{id:saved.insertId,amount,status:'Simulated',reference:ref},simulated:true});
   }catch{await c.rollback().catch(()=>{});res.status(503).json({error:'Payment was not completed. Try again.'});}finally{c.release();}
 });
-app.get('/api/admin/staff', requireRole('admin'), async (req,res) => {try{const q=`%${String(req.query.search||'').slice(0,80)}%`;const [rows]=await db.execute("SELECT st.id,st.staff_code,st.barcode,st.full_name,st.department,st.daily_transport_rate,COALESCE(ch.days,0) chargeable_days,COALESCE(ch.charges,0) total_charges,COALESCE(pm.payments,0) total_payments,COALESCE(ch.charges,0)-COALESCE(pm.payments,0) balance FROM staff st LEFT JOIN (SELECT staff_id,COUNT(*) days,SUM(amount) charges FROM staff_boarding_charges GROUP BY staff_id) ch ON ch.staff_id=st.id LEFT JOIN (SELECT staff_id,SUM(amount) payments FROM staff_payments WHERE status='Simulated' GROUP BY staff_id) pm ON pm.staff_id=st.id WHERE st.staff_code LIKE ? OR st.barcode LIKE ? OR st.full_name LIKE ? ORDER BY st.staff_code",[q,q,q]);res.json({staff:rows});}catch{res.status(503).json({error:'Staff list unavailable.'});}});
+app.get('/api/admin/staff', requireRole('admin'), async (req,res) => {try{const q=`%${String(req.query.search||'').slice(0,80)}%`;const [rows]=await db.execute("SELECT st.id,st.staff_code,st.barcode,st.full_name,st.department,st.daily_transport_rate,COALESCE(ch.days,0) chargeable_days,COALESCE(ch.charges,0) total_charges,COALESCE(pm.payments,0) total_payments,COALESCE(ch.charges,0)-COALESCE(pm.payments,0) balance FROM staff st LEFT JOIN (SELECT staff_id,COALESCE(SUM(CASE WHEN daily_rate>0 THEN ROUND(amount/daily_rate) ELSE 1 END),COUNT(*)) days,SUM(amount) charges FROM staff_boarding_charges GROUP BY staff_id) ch ON ch.staff_id=st.id LEFT JOIN (SELECT staff_id,SUM(amount) payments FROM staff_payments WHERE status='Simulated' GROUP BY staff_id) pm ON pm.staff_id=st.id WHERE st.staff_code LIKE ? OR st.barcode LIKE ? OR st.full_name LIKE ? ORDER BY st.staff_code",[q,q,q]);res.json({staff:rows});}catch{res.status(503).json({error:'Staff list unavailable.'});}});
 app.get('/api/admin/students/:id/history', requireRole('admin'), async (req,res) => {try{const [payments]=await db.execute('SELECT id,amount,status,reference,created_at FROM payments WHERE student_id=? ORDER BY created_at DESC',[req.params.id]);const [scans]=await db.execute("SELECT id,roll_number,scan_type,result,created_at FROM scan_records WHERE student_id=? ORDER BY created_at DESC LIMIT 100",[req.params.id]);res.json({payments,scans});}catch{res.status(503).json({error:'Student history unavailable.'});}});
-app.get('/api/admin/staff/:id/history', requireRole('admin'), async (req,res) => {try{const [charges]=await db.execute('SELECT id,boarding_date,daily_rate,amount,created_at FROM staff_boarding_charges WHERE staff_id=? ORDER BY boarding_date DESC LIMIT 500',[req.params.id]);const [payments]=await db.execute("SELECT id,amount,status,reference,created_at FROM staff_payments WHERE staff_id=? ORDER BY created_at DESC LIMIT 500",[req.params.id]);const [scans]=await db.execute("SELECT id,roll_number,result,created_at FROM scan_records WHERE staff_id=? ORDER BY created_at DESC LIMIT 100",[req.params.id]);res.json({charges,payments,scans});}catch{res.status(503).json({error:'Staff history unavailable.'});}});
+app.get('/api/admin/staff/:id/history', requireRole('admin'), async (req,res) => {try{const [charges]=await db.execute('SELECT id,boarding_date,daily_rate,amount,created_at FROM staff_boarding_charges WHERE staff_id=? ORDER BY created_at DESC, boarding_date DESC, id DESC LIMIT 500',[req.params.id]);const [payments]=await db.execute("SELECT id,amount,status,reference,created_at FROM staff_payments WHERE staff_id=? ORDER BY created_at DESC LIMIT 500",[req.params.id]);const [scans]=await db.execute("SELECT id,roll_number,result,created_at FROM scan_records WHERE staff_id=? ORDER BY created_at DESC LIMIT 100",[req.params.id]);res.json({charges,payments,scans});}catch{res.status(503).json({error:'Staff history unavailable.'});}});
 app.patch('/api/admin/staff/:id/rate', requireRole('admin'), async (req,res) => {const rate=Number(req.body?.dailyRate);if(!Number.isFinite(rate)||rate<0||rate>100000)return res.status(400).json({error:'Enter a daily rate from 0 to 100000.'});try{const [r]=await db.execute('UPDATE staff SET daily_transport_rate=? WHERE id=?',[rate,req.params.id]);if(!r.affectedRows)return res.status(404).json({error:'Staff record not found.'});res.json({ok:true});}catch{res.status(503).json({error:'Staff rate was not updated.'});}});
 app.get('/api/admin/summary', requireRole('admin'), async (_req,res) => {
   try {
     const [[students]] = await db.query('SELECT COUNT(*) total, SUM(fee_status="Pending") pending FROM students');
     const [[scans]] = await db.query('SELECT COUNT(*) total FROM scan_records WHERE DATE(created_at)=CURRENT_DATE()');
-    const [recent] = await db.query('SELECT sr.id,sr.roll_number,sr.scan_type,s.full_name student_name,stf.full_name staff_name,sr.result,b.bus_name,sr.created_at FROM scan_records sr LEFT JOIN students s ON s.id=sr.student_id LEFT JOIN staff stf ON stf.id=sr.staff_id LEFT JOIN buses b ON b.id=sr.bus_id ORDER BY sr.created_at DESC LIMIT 30');
+    const [recent] = await db.query('SELECT sr.id,sr.roll_number,sr.scan_type,s.full_name student_name,stf.full_name staff_name,stf.daily_transport_rate,sr.result,b.bus_name,sr.created_at FROM scan_records sr LEFT JOIN students s ON s.id=sr.student_id LEFT JOIN staff stf ON stf.id=sr.staff_id LEFT JOIN buses b ON b.id=sr.bus_id ORDER BY sr.created_at DESC, sr.id DESC LIMIT 30');
     res.json({students,pending:Number(students.pending)||0,todayScans:scans.total,recent});
   } catch { res.status(503).json({error:'Dashboard unavailable.'}); }
 });
